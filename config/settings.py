@@ -7,6 +7,33 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DATABASE_PATH = BASE_DIR / "data" / "book_reader.db"
 
 
+def _load_env_file() -> None:
+    configured = os.getenv("BOOK_READER_ENV_FILE")
+    env_file = Path(configured).expanduser() if configured else BASE_DIR / ".env"
+    if not env_file.is_absolute():
+        env_file = BASE_DIR / env_file
+    if not env_file.is_file():
+        return
+    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].lstrip()
+        if "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name = name.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if name and name not in os.environ:
+            os.environ[name] = value
+
+
+_load_env_file()
+
+
 def _resolve_database_path() -> Path:
     configured = os.getenv("BOOK_READER_DB_PATH")
     if configured:
@@ -40,3 +67,11 @@ OCR_LANGUAGES = os.getenv("BOOK_READER_OCR_LANGUAGES", "vie+eng")
 OCR_DPI = _env_int("BOOK_READER_OCR_DPI", 300)
 OCR_MIN_CONFIDENCE = _env_float("BOOK_READER_OCR_MIN_CONFIDENCE", 80.0)
 TESSERACT_CMD = os.getenv("TESSERACT_CMD") or None
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or None
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+LLM_TIMEOUT_SECONDS = _env_int("LLM_TIMEOUT_SECONDS", 60)
+LLM_MAX_RETRIES = _env_int("LLM_MAX_RETRIES", 2)
+QUERY_MAX_CHARS = _env_int("QUERY_MAX_CHARS", 2000)
+CONTENT_MAX_CHARS = _env_int("CONTENT_MAX_CHARS", 200000)
+SUMMARY_BATCH_CHARS = _env_int("SUMMARY_BATCH_CHARS", 100000)
