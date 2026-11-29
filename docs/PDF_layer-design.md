@@ -34,7 +34,7 @@ Layering rules: `pdf_extractor.py` and `chunker.py` are pure; they never touch t
 
 - `extract_pages(file_path: str | Path) -> list[PageText]` — 1-based page numbers; empty pages are kept.
 - `chunk_pages(pages, chunk_size, overlap_size) -> list[ChunkSpec]` — returns chunks with per-page spans.
-- `ingest_pdf(file_path, db_path=None, chunk_size=None, overlap_size=None) -> int` — returns `book_id`.
+- `ingest_pdf(file_path, db_path=None, chunk_size=None, overlap_size=None, ocr_engine=None, title=None) -> int` — returns `book_id`. `title` overrides the metadata/file-name title; `None` keeps the original fallback.
 - `setup_logging(level=None, log_file=None) -> None` — called by entry points only, never by library code or tests.
 
 ## 3. Decisions and reasons
@@ -52,6 +52,7 @@ Layering rules: `pdf_extractor.py` and `chunker.py` are pure; they never touch t
 | Logging uses `logging` only, lazy formatting, `key=value` messages, counts/ids only. | Never log copyrighted page or chunk text; one failure emits one traceback via `logger.exception()` in `pipeline.py`. |
 | `setup_logging()` tags its handlers and is idempotent. | Calling it twice does not duplicate console/file output. Empty `BOOK_READER_LOG_FILE` disables the file handler. |
 | Test PDFs are generated at test time with PyMuPDF into `tmp_path`. | No binary fixtures are committed. |
+| An optional `title` parameter overrides the book title after validation and text/OCR checks. | Lets callers such as the demo supply an explicit book name without changing metadata or file names; `None` preserves the existing fallback. |
 
 ## 4. How to run
 
@@ -68,21 +69,23 @@ Example library usage:
 from src.ingestion.pipeline import ingest_pdf
 
 book_id = ingest_pdf("book.pdf", chunk_size=1000, overlap_size=200)
+book_id = ingest_pdf("book.pdf", title="Tên sách")
 ```
 
-`db_path`, `chunk_size` and `overlap_size` can be passed explicitly; `None` uses `config/settings.py`.
+`db_path`, `chunk_size`, `overlap_size`, `ocr_engine` and `title` can be passed explicitly; `None` uses `config/settings.py` or the metadata/file-name fallback as appropriate.
 
 ## 5. Verification
 
 - `pytest tests/ingestion -v`: 28 passed.
 - `pytest tests/`: 43 passed.
 - Manual sample ingestion on a temporary DB produced a `completed` book with 2 pages, 4 chunks, 5 links, and reconstruction invariant `True`.
+- After the optional `title` override was added for the demo, `pytest tests/` — 348 passed.
 
 ## 6. Unresolved issues
 
 - Persistence is not atomic across repository calls; a mid-way failure can leave partial pages/chunks, though the book is marked `failed`.
 - Chunking is fixed-character windows; sentence/word-aware chunking is a later improvement.
-- PDF metadata title is only stripped, not normalized.
+- PDF metadata title is only stripped, not normalized; callers can bypass it with `title=...`.
 - PyMuPDF 2.x deprecates the `fitz` import name; code uses `import pymupdf as fitz` to avoid the warning.
 - No CLI entry point exists yet; `ingest_pdf()` is currently a library API.
 - Pytest emits one external warning from the `anyio` plugin about `CallSpec2`; it does not affect results.

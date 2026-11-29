@@ -52,6 +52,7 @@ def ingest_pdf(
     chunk_size: int | None = None,
     overlap_size: int | None = None,
     ocr_engine: OcrEngineLike | None = None,
+    title: str | None = None,
 ) -> int:
     started = time.perf_counter()
     try:
@@ -136,8 +137,8 @@ def ingest_pdf(
         if not any(page.content.strip() for page in merged):
             logger.warning("no extractable text file_name=%s", path.name)
             raise NoTextError(f"No extractable text: {path.name}")
-
-        title = extract_title(path) or path.stem
+        if title is None:
+            title = extract_title(path) or path.stem
         book = create_book(
             title=title,
             file_path=str(path),

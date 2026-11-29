@@ -8,7 +8,7 @@
 
 ## 1. Overview and scope
 
-`ingest_pdf(file_path, ..., ocr_engine=None)` now accepts native PDFs, scanned PDFs, and image pages converted to PDF. A page is OCR'd only when its native text is empty after stripping whitespace. Validation, OCR and the confidence check all finish in memory; a rejected input leaves no rows in any table. OCR pages need a mean word confidence of at least 80 on a 0 to 100 scale.
+`ingest_pdf(file_path, ..., ocr_engine=None, title=None)` now accepts native PDFs, scanned PDFs, and image pages converted to PDF. A page is OCR'd only when its native text is empty after stripping whitespace. Validation, OCR and the confidence check all finish in memory; a rejected input leaves no rows in any table. OCR pages need a mean word confidence of at least 80 on a 0 to 100 scale. An explicit `title` is stored for both native and OCR pages; `None` keeps the metadata/file-name fallback.
 
 Out of scope: handwriting, layout analysis (columns and tables), image preprocessing beyond 300 DPI rendering, sentence-aware chunking, vector search, embeddings, RAG and MCP.
 
@@ -66,9 +66,10 @@ from src.ingestion.pipeline import ingest_pdf
 
 pdf_path = images_to_pdf(["page1.png", "page2.png"], "scanned.pdf")
 book_id = ingest_pdf(pdf_path, chunk_size=1000, overlap_size=200)
+book_id = ingest_pdf(pdf_path, title="Tên sách scan")
 ```
 
-`db_path`, `chunk_size`, `overlap_size` and `ocr_engine` can be passed explicitly. Only entry points call `setup_logging()`.
+`db_path`, `chunk_size`, `overlap_size`, `ocr_engine` and `title` can be passed explicitly. Only entry points call `setup_logging()`.
 
 ## 4. Decisions
 
@@ -84,6 +85,7 @@ book_id = ingest_pdf(pdf_path, chunk_size=1000, overlap_size=200)
 | Normalize line endings, trailing spaces and extra blank lines before storage. | Stored page text equals chunked text. | Kept |
 | Fake engine for logic tests; real Tesseract tests marked `ocr` and skipped when unusable. | Tests run without Tesseract; real engine coverage stays available. | Kept; real tests require `eng` |
 | Logs contain counts, page numbers, scores and ids, never book or OCR text. | Avoids logging copyrighted text. | Kept |
+| `ingest_pdf(title=...)` overrides the stored book title for native and OCR pages. | The demo needs an explicit book name for scanned PDFs; `None` still supports metadata/file-name fallback. | Added for the demo |
 
 ## 5. Behavior changes
 
@@ -103,10 +105,10 @@ Updated old tests: the no-text case now asserts zero rows instead of a `failed` 
 - Image conversion: page counts, image order, empty/corrupt/unsupported images, output checks.
 - OCR logic with the fake engine: page selection, normalization, threshold boundaries, error attributes, custom threshold, engine failures, Tesseract data parsing and language checks.
 - Chunking: old cases plus mixed sources, empty pages, invalid pages and `merge_pages` precedence.
-- Pipeline end to end with the fake engine: native, scanned, mixed and blank pages; all rejected inputs leave zero rows; duplicates skip OCR; image-converted PDFs ingest successfully.
+- Pipeline end to end with the fake engine: native, scanned, mixed and blank pages; all rejected inputs leave zero rows; duplicates skip OCR; image-converted PDFs ingest successfully; an explicit `title` is stored for both native and scanned PDFs.
 - Logging: OCR start/finish, DEBUG scores, empty-page warning, one ERROR for low confidence, no text in logs.
 - Real Tesseract: four tests marked `ocr` cover English reading, confidence, end-to-end ingestion and a blank page. They are skipped when no engine or `eng` data is available.
-- Result: `pytest tests/` — 108 passed with `TESSERACT_CMD` set; 104 passed and 4 skipped when Tesseract is not on `PATH`. Manual ingestion of a scanned PDF and an image-converted PDF produced `completed` books with `method='ocr'`, confidence `0.953`, reconstructable chunks, and no book text in the log file. After `vie` was installed, a Vietnamese image converted with `images_to_pdf` was ingested with the default engine: `completed`, all expected words recognized, confidence `0.915`.
+- Result: `pytest tests/` — 108 passed with `TESSERACT_CMD` set; 104 passed and 4 skipped when Tesseract is not on `PATH`. Manual ingestion of a scanned PDF and an image-converted PDF produced `completed` books with `method='ocr'`, confidence `0.953`, reconstructable chunks, and no book text in the log file. After `vie` was installed, a Vietnamese image converted with `images_to_pdf` was ingested with the default engine: `completed`, all expected words recognized, confidence `0.915`. After the optional `title` override was added for the demo, the full suite is 348 passed.
 
 ## 7. Unresolved issues and limitations
 

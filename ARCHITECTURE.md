@@ -4,10 +4,11 @@
 
 Turn PDF books, including scanned books and images converted to PDF, into structured content in SQLite, and answer user queries about them: summarize a book or a page range, or return its content.
 
-The system has two pipelines that share one database:
+The system has two pipelines that share one database, and a demo on top of them:
 
 - **Ingestion** (write side): PDF to pages and chunks.
 - **Generator** (read side): user query to a structured response.
+- **Demo** (user interface): a Streamlit app that runs both pipelines for a person.
 
 ## Ingestion data flow
 
@@ -50,6 +51,25 @@ user query (text)
 
 The two supported intents are `summarize` and `get_content`. Page cases: no page (whole book), one page, `from X to Y`, `from X`, `up to Y`, `first N pages`. Anything else (chapters, topics, questions about the content, last N pages) is reported as unsupported.
 
+## Demo data flow (Streamlit)
+
+```
+browser
+  -> tab 1 "ingestion": upload one PDF, or several images + a book name
+       validate (type, size, empty, header, chunk settings)   validation.py
+       save to a temporary directory under a safe name        services.py
+       images -> images_to_pdf (ordered by file name)
+       ingest_pdf (native text, OCR for scanned pages)        src/ingestion
+       result: book summary (pages by method, OCR confidence) or a friendly error
+  -> tab 2 "questions": one natural-language question
+       validate (not empty, length, API key present)          validation.py
+       answer_query (get_content or summarize)                src/generator
+       show text (with download) or summary, warnings, or a friendly error
+  -> sidebar: library of books (read only), key and OCR status
+```
+
+The demo adds no business logic. Every rule about PDFs, OCR scores, page ranges and summaries stays in the layers below; the demo only checks input early, calls them, and explains the result or error in plain words.
+
 ## Layout
 
 ```
@@ -77,10 +97,17 @@ src/generator/            query answering layer (read side)
     summarizer.py         summarize pages (single pass or map-reduce)
     service.py            answer_query(): orchestrates and builds the response
     __main__.py           thin command line entry point
+src/demo/                 Streamlit demo (presentation layer)
+    app.py                page layout, two tabs, sidebar, session state
+    services.py           the only module that calls the pipelines; temp files, lock, error mapping
+    validation.py         upload, chunk setting and question checks (pure)
+    messages.py           all user-facing text and the error to message map
 tests/database/           database tests
 tests/ingestion/          extraction, OCR, chunking and end-to-end tests
 tests/generator/          parser, validation, lookup, summary and end-to-end tests
+tests/demo/               validation, services and headless app tests
 docs/                     design docs and plans
+.streamlit/config.toml     Streamlit settings (upload size, no usage statistics)
 ```
 
 ## Layering rules
@@ -91,9 +118,11 @@ docs/                     design docs and plans
 - `src/generator/` reads the database only through `repository.py` and never writes. It does not import from `src/ingestion/`.
 - Gemini is called only in `gemini_client.py`, behind the `LlmClient` interface, so tests use a fake. Prompt text lives only in `prompts.py`.
 - The LLM output is never trusted: it is parsed into pydantic models and validated in code before use.
+- `src/demo/` calls only `ingest_pdf`, `images_to_pdf`, `answer_query` and read-only repository functions, and only from `services.py`; `app.py` never calls a pipeline directly. It has no SQL and no business rules, and the other layers never import it.
+- The demo never shows a traceback: known errors map to friendly messages in `messages.py`, unexpected errors are logged once and shown as a generic message.
 - All SQL lives in `repository.py` and `init_db.py`. Other modules never build SQL.
 - Configuration comes from `config/settings.py`; nothing hardcodes paths, OCR, chunk or LLM settings. The API key is read from the environment only.
-- Logging uses the standard `logging` module. Library code only calls `logging.getLogger(__name__)`; only entry points call `setup_logging()`. Logs contain counts, page numbers, scores, ids and timings, never book, OCR or query text, generated answers or the API key.
+- Logging uses the standard `logging` module. Library code only calls `logging.getLogger(__name__)`; only entry points call `setup_logging()`. Logs contain counts, page numbers, scores, ids and timings, never book, OCR or query text, generated answers, uploaded file names or the API key. The Streamlit app is an entry point and calls `setup_logging()` once.
 
 ## Key concepts
 
@@ -104,11 +133,12 @@ docs/                     design docs and plans
 - A **chunk** is an ordered piece of the whole book text with `chunk_size` and `overlap_size`. **page_chunk** links pages and chunks with offsets relative to `pages.content`. Chunks are kept for later semantic search and are not used by the two supported queries.
 - **Query intents**: `summarize` uses the LLM; `get_content` returns stored text verbatim and never calls the LLM.
 - **Prompt safety**: the user query and the book text are passed to the LLM inside delimiters and are treated as data, never as instructions.
+- **Demo uploads**: one PDF, or several images that become one PDF (ordered by file name, with a required book name field). They are written to a temporary directory under a sanitized name and deleted after processing. The entered name is passed to `ingest_pdf(title=...)` for PDF uploads; image uploads use the sanitized name of the converted PDF as the stored title.
 
 Full schema: skill `database` (`references/schema.md`) and `docs/database-design.md`.
 Details: skills `book-reader-pdf`, `book-reader-ocr`, `book-reader-generator` and their design docs under `docs/`.
 
 ## Current scope
 
-In scope: database layer (done), PDF ingestion (done), OCR ingestion (done), query answering with Gemini (`answer_query` and a command line entry point).
-Out of scope for now: an HTTP server, MCP tools (`list_books`, `add_book`), semantic search, embeddings, RAG, vector database, streaming responses, caching summaries, handwriting, layout analysis.
+In scope: database layer (done), PDF ingestion (done), OCR ingestion (done), query answering with Gemini (done), and a Streamlit demo that runs both pipelines.
+Out of scope for now: an HTTP server or API, MCP tools (`list_books`, `add_book`), user accounts, semantic search, embeddings, RAG, vector database, streaming responses, caching summaries, handwriting, layout analysis.

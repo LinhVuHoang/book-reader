@@ -108,6 +108,20 @@ def test_ingest_pdf_stores_rows_and_completes(
         )
 
 
+def test_ingest_pdf_uses_explicit_title(make_pdf, db_path, fake_engine) -> None:
+    book_id = ingest_pdf(
+        make_pdf(["alpha"], name="file.pdf"),
+        db_path=db_path,
+        ocr_engine=fake_engine,
+        title="Tên từ caller",
+    )
+
+    book = get_book(book_id, db_path=db_path)
+    assert book is not None
+    assert book.title == "Tên từ caller"
+    assert fake_engine.calls == []
+
+
 def test_empty_pages_are_stored_without_links(
     make_pdf, db_path, fake_engine
 ) -> None:

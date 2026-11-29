@@ -133,14 +133,14 @@ Keep the chunking algorithm from `book-reader-pdf` unchanged; text and OCR pages
 
 ## Pipeline changes (`pipeline.py`)
 
-`ingest_pdf(file_path, db_path=None, chunk_size=None, overlap_size=None, ocr_engine=None) -> int`
+`ingest_pdf(file_path, db_path=None, chunk_size=None, overlap_size=None, ocr_engine=None, title=None) -> int`
 
 1. `validate_pdf_file(file_path)`.
 2. Compute the SHA-256; raise `DuplicateBookError` if it exists (before any OCR work).
 3. `extract_pages` for native text; zero pages raises `EmptyInputError`.
 4. For pages whose native content is empty after `strip()`, call `ocr_pages` with those page numbers (and `ocr_engine`). `LowConfidenceError` propagates.
 5. `merge_pages`. If no merged page has non-empty content, raise `NoTextError`.
-6. Only now touch the database: create the book (`processing`, `total_pages`), insert pages with their own `method` and `confidence`, run `chunk_pages`, insert chunks and `page_chunk` rows, set `completed`.
+6. Only now touch the database: create the book (`processing`, `total_pages`, `title` when supplied), insert pages with their own `method` and `confidence`, run `chunk_pages`, insert chunks and `page_chunk` rows, set `completed`.
 7. If anything fails after the book row exists, set `failed` and re-raise.
 
 Steps 1 to 5 never write to the database, so an invalid, empty, no-text or low-confidence input leaves no rows in any table.

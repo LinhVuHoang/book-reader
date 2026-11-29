@@ -79,7 +79,7 @@ Keep it simple: fixed character windows, no sentence or word snapping. Note this
 
 ## Pipeline (`pipeline.py`)
 
-`ingest_pdf(file_path, db_path=None, chunk_size=None, overlap_size=None) -> int` returns the `book_id`. `None` means use the defaults from settings.
+`ingest_pdf(file_path, db_path=None, chunk_size=None, overlap_size=None, ocr_engine=None, title=None) -> int` returns the `book_id`. `None` means use the defaults from settings; `title` overrides the metadata/file-name title when supplied.
 
 Log as described in the Logging section: `INFO` at start and at the end of the main steps, `WARNING` for empty pages and duplicates, `ERROR` with a traceback on failure.
 
@@ -87,7 +87,7 @@ Log as described in the Logging section: `INFO` at start and at the end of the m
 2. Compute the SHA-256 of the file bytes, reading in blocks.
 3. If a book with this hash already exists, raise `DuplicateBookError`. Do not re-ingest.
 4. `extract_pages`. If every page is empty, raise `NoTextError` (this is where OCR would take over later).
-5. Create the book: title from the PDF metadata title if present, otherwise the file name without extension; `status="processing"`; `total_pages` from the extraction.
+5. Create the book: `title` when supplied, otherwise the PDF metadata title if present, otherwise the file name without extension; `status="processing"`; `total_pages` from the extraction.
 6. Insert pages (`method="text"`, `confidence=None`) and keep the mapping `page_number -> page_id`.
 7. `chunk_pages`; insert chunks and keep `chunk_index -> chunk_id`.
 8. Insert one `page_chunk` row per `PageSpan`.
