@@ -48,6 +48,14 @@ def _resolve_database_path() -> Path:
 DATABASE_PATH = _resolve_database_path()
 
 
+def _resolve_tools_input_dir() -> Path:
+    configured = os.getenv("TOOLS_INPUT_DIR", "data/inbox")
+    path = Path(configured).expanduser()
+    if not path.is_absolute():
+        path = BASE_DIR / path
+    return path.resolve()
+
+
 def _env_int(name: str, default: int) -> int:
     value = os.getenv(name)
     return int(value) if value else default
@@ -78,3 +86,10 @@ SUMMARY_BATCH_CHARS = _env_int("SUMMARY_BATCH_CHARS", 100000)
 
 DEMO_MAX_UPLOAD_MB = _env_int("DEMO_MAX_UPLOAD_MB", 50)
 DEMO_MAX_IMAGES = _env_int("DEMO_MAX_IMAGES", 30)
+
+TITLE_MAX_CHARS = _env_int("BOOK_READER_TITLE_MAX_CHARS", 100)
+
+TOOLS_INPUT_DIR = _resolve_tools_input_dir()
+TOOLS_MAX_FILE_MB = _env_int("TOOLS_MAX_FILE_MB", 100)
+TOOLS_MAX_CHARS = _env_int("TOOLS_MAX_CHARS", 60000)
+TOOLS_LIST_MAX_BOOKS = _env_int("TOOLS_LIST_MAX_BOOKS", 200)

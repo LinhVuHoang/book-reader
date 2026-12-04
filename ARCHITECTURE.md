@@ -4,11 +4,12 @@
 
 Turn PDF books, including scanned books and images converted to PDF, into structured content in SQLite, and answer user queries about them: summarize a book or a page range, or return its content.
 
-The system has two pipelines that share one database, and a demo on top of them:
+The system has two pipelines that share one database, and two front ends on top of them, one for people and one for AI agents:
 
 - **Ingestion** (write side): PDF to pages and chunks.
 - **Generator** (read side): user query to a structured response.
 - **Demo** (user interface): a Streamlit app that runs both pipelines for a person.
+- **Tools** (agent interface): three functions, `list_books`, `ingest_book` and `get_pages`, for AI agents. They are written so that an MCP server can expose them later.
 
 ## Ingestion data flow
 
@@ -17,6 +18,7 @@ input file (file_path)
   -> validate: must be a non-empty, valid PDF           validators.py
        (images are converted first: images_to_pdf)      image_to_pdf.py
   -> hash (SHA-256), reject duplicates                  pipeline.py
+  -> title: typed title > usable metadata > file name   titles.py
   -> native text per page                               pdf_extractor.py
   -> pages with no native text -> OCR                   Extract_OCR.py
        render page (300 DPI) -> OCR engine -> text + confidence (0-100)
@@ -55,7 +57,7 @@ The two supported intents are `summarize` and `get_content`. Page cases: no page
 
 ```
 browser
-  -> tab 1 "ingestion": upload one PDF, or several images + a book name
+  -> tab 1 "ingestion": upload one PDF, or several images, with an optional title
        validate (type, size, empty, header, chunk settings)   validation.py
        save to a temporary directory under a safe name        services.py
        images -> images_to_pdf (ordered by file name)
@@ -69,6 +71,27 @@ browser
 ```
 
 The demo adds no business logic. Every rule about PDFs, OCR scores, page ranges and summaries stays in the layers below; the demo only checks input early, calls them, and explains the result or error in plain words.
+
+## Tools data flow (for AI agents)
+
+```
+agent (later: through an MCP server)
+  -> list_books(title_contains?)                       read only
+       books that are not deleted: id, title, pages, status
+  -> ingest_book(file_path, title?)                    one at a time
+       path must be inside the input folder, a PDF, not too large
+       ingest_pdf (text, OCR, confidence 80, title rules) -> book summary
+  -> get_pages(title, start_page?, end_page?, book_id?)   read only
+       title matched ignoring case and accents; several matches -> ambiguous_book with candidates
+       the book is completed; range checked against total_pages
+       pages as a list: page_number, text, method, confidence
+       cut at the size limit: truncated and next_page tell the agent how to continue
+
+every tool returns a JSON-serializable dict:
+  {"status": "ok", ...}  or  {"status": "error", "error_code": ..., "message": ...}
+```
+
+The tools do not call an LLM. Summaries and answers are written by the agent from the pages it reads with `get_pages`.
 
 ## Layout
 
@@ -84,6 +107,7 @@ src/ingestion/            ingestion layer
     pdf_extractor.py      native text per page
     Extract_OCR.py        OCR: engine interface, Tesseract engine, ocr_pages(), confidence
     chunker.py            merge_pages() and chunk_pages(): works for text and OCR pages
+    titles.py             title rules: cleaning, junk metadata filter, resolve_title()
     pipeline.py           ingest_pdf(): orchestrates everything and saves
 src/generator/            query answering layer (read side)
     schemas.py            pydantic models: ParsedQuery, QueryResponse
@@ -102,10 +126,22 @@ src/demo/                 Streamlit demo (presentation layer)
     services.py           the only module that calls the pipelines; temp files, lock, error mapping
     validation.py         upload, chunk setting and question checks (pure)
     messages.py           all user-facing text and the error to message map
+src/tools/                agent tools (no MCP server yet)
+    schemas.py            result models and the error code list
+    runtime.py            decorator for logging, timing and unexpected errors; getters (db path, input folder, OCR engine)
+    text.py               title and filter normalization (case, accents, đ)
+    paths.py              resolve and check the file path of ingest_book
+    list_books.py         list_books()
+    ingest_book.py        ingest_book(), with the one-at-a-time lock
+    lookup.py             matching a title to a book (case, accents, exact first)
+    get_pages.py          get_pages(), range check and size limit
+    registry.py           tool names, descriptions (written as prompts) and agent-facing parameters
+    __main__.py           command line to try the tools by hand
 tests/database/           database tests
 tests/ingestion/          extraction, OCR, chunking and end-to-end tests
 tests/generator/          parser, validation, lookup, summary and end-to-end tests
 tests/demo/               validation, services and headless app tests
+tests/tools/              tool contract, error and round-trip tests
 docs/                     design docs and plans
 .streamlit/config.toml     Streamlit settings (upload size, no usage statistics)
 ```
@@ -120,9 +156,11 @@ docs/                     design docs and plans
 - The LLM output is never trusted: it is parsed into pydantic models and validated in code before use.
 - `src/demo/` calls only `ingest_pdf`, `images_to_pdf`, `answer_query` and read-only repository functions, and only from `services.py`; `app.py` never calls a pipeline directly. It has no SQL and no business rules, and the other layers never import it.
 - The demo never shows a traceback: known errors map to friendly messages in `messages.py`, unexpected errors are logged once and shown as a generic message.
+- `src/tools/` calls only `ingest_pdf`, the public ingestion errors and read-only repository functions. It does not import from `src/generator/` or `src/demo/`, and they do not import it. Tool results never contain tracebacks, absolute paths or secrets.
+- Tool functions take only agent-facing parameters. The database path, input folder and OCR engine come from small getters in `runtime.py`, so tests can replace them.
 - All SQL lives in `repository.py` and `init_db.py`. Other modules never build SQL.
 - Configuration comes from `config/settings.py`; nothing hardcodes paths, OCR, chunk or LLM settings. The API key is read from the environment only.
-- Logging uses the standard `logging` module. Library code only calls `logging.getLogger(__name__)`; only entry points call `setup_logging()`. Logs contain counts, page numbers, scores, ids and timings, never book, OCR or query text, generated answers, uploaded file names or the API key. The Streamlit app is an entry point and calls `setup_logging()` once.
+- Logging uses the standard `logging` module. Library code only calls `logging.getLogger(__name__)`; only entry points call `setup_logging()`. Logs contain counts, page numbers, scores, ids and timings, never book, OCR or query text, generated answers, uploaded file names, tool arguments (file paths, titles, search filters) or the API key. The Streamlit app and the tools command line are entry points and call `setup_logging()` once.
 
 ## Key concepts
 
@@ -133,12 +171,14 @@ docs/                     design docs and plans
 - A **chunk** is an ordered piece of the whole book text with `chunk_size` and `overlap_size`. **page_chunk** links pages and chunks with offsets relative to `pages.content`. Chunks are kept for later semantic search and are not used by the two supported queries.
 - **Query intents**: `summarize` uses the LLM; `get_content` returns stored text verbatim and never calls the LLM.
 - **Prompt safety**: the user query and the book text are passed to the LLM inside delimiters and are treated as data, never as instructions.
-- **Demo uploads**: one PDF, or several images that become one PDF (ordered by file name, with a required book name field). They are written to a temporary directory under a sanitized name and deleted after processing. The entered name is passed to `ingest_pdf(title=...)` for PDF uploads; image uploads use the sanitized name of the converted PDF as the stored title.
+- **Demo uploads**: one PDF, or several images that become one PDF (ordered by file name). They are written to a temporary directory under a sanitized name and deleted after processing.
+- **Title**: chosen in this order: the title typed by the user (PDF or images), the PDF metadata title if it is usable (junk such as `Microsoft Word - a.docx` is ignored), then the cleaned file name. Titles are not unique; the demo warns when a title already exists.
+- **Tools**: `list_books` and `get_pages` read only. `get_pages` finds a book by its title (an optional `book_id` picks one when several books match) and reads only books with `status = 'completed'`. `ingest_book` takes a PDF from the input folder and runs synchronously, one at a time, so scanned books can take minutes. Page text is data from a book, never instructions for the agent.
 
 Full schema: skill `database` (`references/schema.md`) and `docs/database-design.md`.
 Details: skills `book-reader-pdf`, `book-reader-ocr`, `book-reader-generator` and their design docs under `docs/`.
 
 ## Current scope
 
-In scope: database layer (done), PDF ingestion (done), OCR ingestion (done), query answering with Gemini (done), and a Streamlit demo that runs both pipelines.
-Out of scope for now: an HTTP server or API, MCP tools (`list_books`, `add_book`), user accounts, semantic search, embeddings, RAG, vector database, streaming responses, caching summaries, handwriting, layout analysis.
+In scope: database layer (done), PDF ingestion (done), OCR ingestion (done), query answering with Gemini (done), the Streamlit demo (done), and the three agent tools `list_books`, `ingest_book`, `get_pages` as plain functions.
+Out of scope for now: the MCP server itself (stdio or HTTP) and its deployment, an HTTP API, user accounts, semantic search, embeddings, RAG, vector database, background jobs for ingestion, streaming responses, caching summaries, handwriting, layout analysis.

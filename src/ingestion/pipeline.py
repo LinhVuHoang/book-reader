@@ -24,6 +24,7 @@ from src.ingestion.Extract_OCR import OcrResult, ocr_pages
 from src.ingestion.chunker import chunk_pages, merge_pages
 from src.ingestion.errors import (
     DuplicateBookError,
+    InvalidTitleError,
     LowConfidenceError,
     NoTextError,
 )
@@ -57,6 +58,11 @@ def ingest_pdf(
     started = time.perf_counter()
     try:
         path = validate_pdf_file(file_path)
+        if title is not None:
+            if not isinstance(title, str) or not title.strip():
+                raise InvalidTitleError("Title must not be empty")
+            if len(title) > settings.TITLE_MAX_CHARS:
+                raise InvalidTitleError("Title is too long")
         effective_chunk_size = (
             settings.CHUNK_SIZE if chunk_size is None else chunk_size
         )

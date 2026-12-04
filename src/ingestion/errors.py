@@ -10,6 +10,10 @@ class DuplicateBookError(IngestionError):
     pass
 
 
+class InvalidTitleError(IngestionError):
+    pass
+
+
 class NoTextError(IngestionError):
     pass
 
