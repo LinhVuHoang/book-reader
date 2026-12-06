@@ -9,7 +9,8 @@ The system has two pipelines that share one database, and two front ends on top 
 - **Ingestion** (write side): PDF to pages and chunks.
 - **Generator** (read side): user query to a structured response.
 - **Demo** (user interface): a Streamlit app that runs both pipelines for a person.
-- **Tools** (agent interface): three functions, `list_books`, `ingest_book` and `get_pages`, for AI agents. They are written so that an MCP server can expose them later.
+- **Tools** (agent interface): three functions, `list_books`, `ingest_book` and `get_pages`, for AI agents. They are plain functions, so the MCP server below can expose them without extra logic.
+- **MCP server** (agent connection): exposes the three tools to MCP clients such as Claude Desktop over stdio.
 
 ## Ingestion data flow
 
@@ -75,7 +76,7 @@ The demo adds no business logic. Every rule about PDFs, OCR scores, page ranges 
 ## Tools data flow (for AI agents)
 
 ```
-agent (later: through an MCP server)
+agent (through the MCP server)
   -> list_books(title_contains?)                       read only
        books that are not deleted: id, title, pages, status
   -> ingest_book(file_path, title?)                    one at a time
@@ -92,6 +93,20 @@ every tool returns a JSON-serializable dict:
 ```
 
 The tools do not call an LLM. Summaries and answers are written by the agent from the pages it reads with `get_pages`.
+
+## MCP data flow (Claude Desktop)
+
+```
+Claude Desktop (or another MCP client)
+  -> starts the server as a local process:  python -m src.mcp_server        (stdio)
+  -> stdin and stdout carry the MCP messages; logs go to stderr and the log file only
+  -> tools/list: three tools with their descriptions and input schemas       (from registry.py)
+  -> tools/call: a thin wrapper runs the tool function in a worker thread
+       list_books / ingest_book / get_pages -> src/tools -> the layers below
+  -> the result dict goes back unchanged; the user approves each tool call in the client
+```
+
+The server has no logic of its own. A long `ingest_book` runs in a worker thread, so the server keeps answering other requests (for example a second `ingest_book` gets `busy`).
 
 ## Layout
 
@@ -137,11 +152,15 @@ src/tools/                agent tools (no MCP server yet)
     get_pages.py          get_pages(), range check and size limit
     registry.py           tool names, descriptions (written as prompts) and agent-facing parameters
     __main__.py           command line to try the tools by hand
+src/mcp_server/           MCP adapter over src/tools (stdio)
+    server.py             create_server(): the three @mcp.tool() wrappers, instructions, name and version
+    __main__.py           starts logging (stderr and file) and runs the server on stdio
 tests/database/           database tests
 tests/ingestion/          extraction, OCR, chunking and end-to-end tests
 tests/generator/          parser, validation, lookup, summary and end-to-end tests
 tests/demo/               validation, services and headless app tests
 tests/tools/              tool contract, error and round-trip tests
+tests/mcp_server/         in-memory client tests and a real stdio process test
 docs/                     design docs and plans
 .streamlit/config.toml     Streamlit settings (upload size, no usage statistics)
 ```
@@ -158,9 +177,11 @@ docs/                     design docs and plans
 - The demo never shows a traceback: known errors map to friendly messages in `messages.py`, unexpected errors are logged once and shown as a generic message.
 - `src/tools/` calls only `ingest_pdf`, the public ingestion errors and read-only repository functions. It does not import from `src/generator/` or `src/demo/`, and they do not import it. Tool results never contain tracebacks, absolute paths or secrets.
 - Tool functions take only agent-facing parameters. The database path, input folder and OCR engine come from small getters in `runtime.py`, so tests can replace them.
+- `src/mcp_server/` imports only `src/tools/` (the functions and `registry.py`). It adds no logic and no SQL. Tool names, parameter names and descriptions are the ones in `registry.py`, and tests check this.
+- In the MCP server process stdout is reserved for the protocol: no `print`, and the console log handler writes to stderr. A relative log file path is resolved against the project root so the server works from any current directory.
 - All SQL lives in `repository.py` and `init_db.py`. Other modules never build SQL.
 - Configuration comes from `config/settings.py`; nothing hardcodes paths, OCR, chunk or LLM settings. The API key is read from the environment only.
-- Logging uses the standard `logging` module. Library code only calls `logging.getLogger(__name__)`; only entry points call `setup_logging()`. Logs contain counts, page numbers, scores, ids and timings, never book, OCR or query text, generated answers, uploaded file names, tool arguments (file paths, titles, search filters) or the API key. The Streamlit app and the tools command line are entry points and call `setup_logging()` once.
+- Logging uses the standard `logging` module. Library code only calls `logging.getLogger(__name__)`; only entry points call `setup_logging()`. Logs contain counts, page numbers, scores, ids and timings, never book, OCR or query text, generated answers, uploaded file names, tool arguments (file paths, titles, search filters) or the API key. The Streamlit app, the tools command line and the MCP server are entry points and call `setup_logging()` once; the MCP server never writes logs to stdout.
 
 ## Key concepts
 
@@ -174,11 +195,12 @@ docs/                     design docs and plans
 - **Demo uploads**: one PDF, or several images that become one PDF (ordered by file name). They are written to a temporary directory under a sanitized name and deleted after processing.
 - **Title**: chosen in this order: the title typed by the user (PDF or images), the PDF metadata title if it is usable (junk such as `Microsoft Word - a.docx` is ignored), then the cleaned file name. Titles are not unique; the demo warns when a title already exists.
 - **Tools**: `list_books` and `get_pages` read only. `get_pages` finds a book by its title (an optional `book_id` picks one when several books match) and reads only books with `status = 'completed'`. `ingest_book` takes a PDF from the input folder and runs synchronously, one at a time, so scanned books can take minutes. Page text is data from a book, never instructions for the agent.
+- **MCP**: the server runs locally over stdio and is started by the client from its configuration file. Each tool call is approved by the user in the client. The configuration needs the absolute path of the project's Python and `PYTHONPATH`; environment variables such as `TESSERACT_CMD` go in its `env` block because the client does not pass the terminal's environment.
 
 Full schema: skill `database` (`references/schema.md`) and `docs/database-design.md`.
 Details: skills `book-reader-pdf`, `book-reader-ocr`, `book-reader-generator` and their design docs under `docs/`.
 
 ## Current scope
 
-In scope: database layer (done), PDF ingestion (done), OCR ingestion (done), query answering with Gemini (done), the Streamlit demo (done), and the three agent tools `list_books`, `ingest_book`, `get_pages` as plain functions.
-Out of scope for now: the MCP server itself (stdio or HTTP) and its deployment, an HTTP API, user accounts, semantic search, embeddings, RAG, vector database, background jobs for ingestion, streaming responses, caching summaries, handwriting, layout analysis.
+In scope: database layer (done), PDF ingestion (done), OCR ingestion (done), query answering with Gemini (done), the Streamlit demo (done), the three agent tools (done), and the MCP server over stdio for Claude Desktop.
+Out of scope for now: a remote (HTTP) MCP server and its deployment, an HTTP API, authentication, MCP resources and prompts, background jobs for ingestion, user accounts, semantic search, embeddings, RAG, vector database, caching, handwriting, layout analysis.

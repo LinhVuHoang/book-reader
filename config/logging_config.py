@@ -51,13 +51,19 @@ def setup_logging(level: str | None = None, log_file: str | None = None) -> None
 
     path = _resolve_log_path(log_file)
     if path is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        file_handler = RotatingFileHandler(
-            path, maxBytes=1_000_000, backupCount=3, encoding="utf-8"
-        )
-        file_handler.setFormatter(formatter)
-        file_handler.addFilter(private_filter)
-        setattr(file_handler, HANDLER_TAG, True)
-        root.addHandler(file_handler)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            file_handler = RotatingFileHandler(
+                path, maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+            )
+        except OSError:
+            logging.getLogger(__name__).warning(
+                "log file unavailable, using stderr only"
+            )
+        else:
+            file_handler.setFormatter(formatter)
+            file_handler.addFilter(private_filter)
+            setattr(file_handler, HANDLER_TAG, True)
+            root.addHandler(file_handler)
 
     root.setLevel(level or settings.LOG_LEVEL)

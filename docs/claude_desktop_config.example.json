@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "book-reader": {
+      "command": "<ABSOLUTE PATH TO THE PROJECT>\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "src.mcp_server"],
+      "env": {
+        "PYTHONPATH": "<ABSOLUTE PATH TO THE PROJECT>",
+        "TESSERACT_CMD": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
+      }
+    }
+  }
+}
