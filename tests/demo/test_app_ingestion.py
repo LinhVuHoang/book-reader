@@ -73,13 +73,13 @@ def test_app_starts_with_both_tabs_and_empty_library(
     at = make_app(db_path, tmp_path, monkeypatch).run()
 
     assert not at.exception
-    assert len(at.tabs) == 2
+    assert len(at.tabs) == 3
     assert messages.TAB_INGEST in _texts(at)
     assert messages.TAB_ASK in _texts(at)
     assert messages.NO_BOOKS in _texts(at)
     assert messages.KEY_STATUS_MISSING in _texts(at)
     assert len(at.file_uploader) == 1
-    assert len(at.form_submit_button) == 2
+    assert len(at.form_submit_button) == 3
 
 
 def test_successful_pdf_ingestion_shows_summary_and_metrics(

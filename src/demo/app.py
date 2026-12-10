@@ -343,17 +343,354 @@ def _render_questions_tab() -> None:
     _render_answer()
 
 
+def _run_harness(flow: str, runner) -> None:
+    def on_event(event) -> None:
+        stage = messages.HARNESS_STAGE_NAMES.get(event.stage, event.stage)
+        progress.write(f"{stage} (vòng {event.round}): {event.message}")
+
+    with st.status(messages.HARNESS_PROGRESS, expanded=True) as progress:
+        try:
+            result = runner(on_event)
+        except Exception as exc:
+            logger.exception(
+                "harness tab failed flow=%s error_type=%s",
+                flow,
+                type(exc).__name__,
+            )
+            st.session_state["harness_result"] = None
+            progress.update(label=messages.VALIDATION_MESSAGES["internal_error"], state="error")
+            st.error(messages.VALIDATION_MESSAGES["internal_error"])
+            return
+        label = messages.HARNESS_STATUS_NAMES.get(result.status, result.status)
+        progress.update(
+            label=label,
+            state="complete" if result.status == "passed" else "error",
+        )
+    st.session_state["harness_result"] = result
+
+
+def _check_rows(evaluation: dict) -> list[dict[str, object]]:
+    rows = []
+    for check in evaluation.get("checks", []):
+        rows.append(
+            {
+                messages.HARNESS_CHECK_NAME: messages.HARNESS_CHECK_NAMES.get(
+                    check.get("name", ""), check.get("name", "")
+                ),
+                messages.HARNESS_CHECK_PASSED: (
+                    "Đạt" if check.get("passed") else "Không đạt"
+                ),
+                messages.HARNESS_CHECK_DETAIL: check.get("detail") or "",
+            }
+        )
+    return rows
+
+
+def _render_harness_answer(result) -> None:
+    answer = result.answer or {}
+    flow = result.flow
+    if flow == "library":
+        st.subheader(messages.HARNESS_BOOKS_HEADER)
+        st.table(
+            [
+                {
+                    messages.TABLE_BOOK_ID: book.get("book_id"),
+                    messages.TABLE_TITLE: book.get("title"),
+                    messages.TABLE_TOTAL_PAGES: book.get("total_pages"),
+                }
+                for book in answer.get("books", [])
+            ]
+        )
+    elif flow == "ingest":
+        book = answer.get("book") or {}
+        pages = answer.get("pages") or {}
+        st.success(messages.INGEST_SUCCESS)
+        st.caption(messages.STORED_TITLE.format(title=book.get("title", "")))
+        st.caption(messages.STORED_ID.format(book_id=book.get("book_id", "")))
+        columns = st.columns(4)
+        columns[0].metric(messages.METRIC_TOTAL_PAGES, book.get("total_pages", 0))
+        columns[1].metric(messages.METRIC_TEXT_PAGES, pages.get("text", 0))
+        columns[2].metric(messages.METRIC_OCR_PAGES, pages.get("ocr", 0))
+        columns[3].metric(messages.METRIC_EMPTY_PAGES, pages.get("empty", 0))
+    elif flow == "read" and result.status in ("passed", "failed"):
+        book = answer.get("book") or {}
+        title = book.get("title", messages.EXAMPLE_TITLE_FALLBACK)
+        start = _page_label(answer.get("start_page"))
+        end = _page_label(answer.get("end_page"))
+        if answer.get("intent") == "summarize":
+            st.header(
+                messages.ANSWER_HEADER_SUMMARY.format(
+                    title=title, start=start, end=end
+                )
+            )
+            st.markdown(answer.get("summary") or "")
+        else:
+            st.header(
+                messages.ANSWER_HEADER_CONTENT.format(
+                    title=title, start=start, end=end
+                )
+            )
+            content = answer.get("content") or ""
+            st.text_area(
+                messages.ANSWER_TEXT_LABEL,
+                value=content,
+                height=400,
+                disabled=True,
+                key="harness_content",
+            )
+            st.download_button(
+                messages.DOWNLOAD_LABEL,
+                data=content.encode("utf-8"),
+                file_name=messages.DOWNLOAD_FILE_NAME.format(
+                    title=services.safe_stem(title), start=start, end=end
+                ),
+                mime="text/plain",
+                key="harness_download",
+            )
+        if answer.get("truncated") and answer.get("next_page") is not None:
+            st.info(
+                messages.TRUNCATED_INFO.format(next_page=answer["next_page"])
+            )
+
+
+def _render_harness_result() -> None:
+    result = st.session_state.get("harness_result")
+    if result is None:
+        return
+
+    status = messages.HARNESS_STATUS_NAMES.get(result.status, result.status)
+    if result.status == "passed":
+        st.success(status)
+    elif result.status == "failed":
+        st.warning(status)
+    elif result.status == "rejected":
+        st.info(status)
+    else:
+        st.error(status)
+
+    if result.error_code:
+        st.error(
+            messages.message_for_harness(result.error_code, result.details)
+        )
+    if result.candidates:
+        st.subheader(messages.HARNESS_AMBIGUOUS_HEADER)
+        st.table(
+            [
+                {
+                    messages.TABLE_BOOK_ID: book.get("book_id"),
+                    messages.TABLE_TITLE: book.get("title"),
+                    messages.TABLE_TOTAL_PAGES: book.get("total_pages"),
+                }
+                for book in result.candidates
+            ]
+        )
+
+    if result.status == "failed":
+        st.warning(messages.HARNESS_NOT_VERIFIED)
+
+    if result.plan is not None:
+        with st.expander(messages.HARNESS_PLANNER_EXPANDER):
+            st.json(result.plan)
+
+    generator = result.generator or {}
+    stats = result.stats or {}
+    if generator:
+        with st.expander(messages.HARNESS_GENERATOR_EXPANDER):
+            columns = st.columns(4)
+            columns[0].metric(messages.HARNESS_TOOL_CALLS, stats.get("tool_calls", 0))
+            columns[1].metric(messages.HARNESS_LLM_CALLS, stats.get("llm_calls", 0))
+            columns[2].metric(messages.HARNESS_ROUNDS, stats.get("rounds", 0))
+            columns[3].metric(messages.HARNESS_SECONDS, stats.get("seconds", 0))
+            if "pages_read" in generator:
+                st.caption(
+                    messages.HARNESS_PAGES_READ
+                    + f": {len(generator.get('pages_read') or [])}"
+                )
+            for warning in result.warnings:
+                st.warning(warning)
+
+    evaluation = result.evaluation or {}
+    if evaluation:
+        with st.expander(messages.HARNESS_EVALUATOR_EXPANDER):
+            st.table(_check_rows(evaluation))
+            if evaluation.get("scores"):
+                st.subheader(messages.HARNESS_SCORES_HEADER)
+                st.json(evaluation.get("scores"))
+
+    _render_harness_answer(result)
+
+
+def _set_harness_request(value: str) -> None:
+    st.session_state["harness_request"] = value
+
+
+def _render_harness_library() -> None:
+    with st.form("harness_library_form"):
+        st.text_input(
+            messages.HARNESS_TITLE_FILTER_LABEL,
+            key="harness_filter",
+        )
+        st.checkbox(
+            messages.HARNESS_ONLY_COMPLETED_LABEL,
+            key="harness_only_completed",
+        )
+        submitted = st.form_submit_button(messages.HARNESS_RUN_LIBRARY)
+
+    if submitted:
+        filter_text = st.session_state.get("harness_filter", "").strip() or None
+        only_completed = bool(
+            st.session_state.get("harness_only_completed", False)
+        )
+        _run_harness(
+            "library",
+            lambda on_event: services.harness_library(
+                filter_text, only_completed, on_event=on_event
+            ),
+        )
+
+
+def _render_harness_ingest() -> None:
+    with st.form("harness_ingest_form"):
+        upload = st.file_uploader(
+            messages.HARNESS_PDF_LABEL,
+            type=["pdf"],
+            accept_multiple_files=False,
+            key="harness_pdf",
+        )
+        st.text_input(messages.HARNESS_TITLE_LABEL, key="harness_title")
+        submitted = st.form_submit_button(messages.HARNESS_RUN_INGEST)
+
+    if not submitted:
+        return
+    if upload is None:
+        st.error(messages.validation_message("no_file"))
+        return
+    item = UploadedItem(upload.name, upload.getvalue())
+    title = st.session_state.get("harness_title", "").strip() or None
+    _run_harness(
+        "ingest",
+        lambda on_event: services.harness_ingest(
+            item, title, on_event=on_event
+        ),
+    )
+
+
+def _default_harness_title() -> str:
+    return _default_title()
+
+
+def _render_harness_read() -> None:
+    available = services.generator_available()
+    if not available:
+        st.warning(messages.HARNESS_READ_KEY_WARNING)
+    title = _default_harness_title()
+    st.caption(messages.HARNESS_EXAMPLES_TITLE)
+    columns = st.columns(2)
+    examples = [
+        messages.EXAMPLE_SUMMARY_RANGE.format(title=title, start=1, end=10),
+        messages.EXAMPLE_CONTENT_WHOLE.format(title=title),
+    ]
+    for index, example in enumerate(examples):
+        columns[index].button(
+            example,
+            key=f"harness_example_{index}",
+            disabled=not available,
+            on_click=_set_harness_request,
+            args=(example,),
+        )
+
+    with st.form("harness_read_form"):
+        st.text_area(
+            messages.HARNESS_REQUEST_LABEL,
+            help=messages.HARNESS_REQUEST_HELP,
+            key="harness_request",
+            height=100,
+        )
+        submitted = st.form_submit_button(
+            messages.HARNESS_RUN_READ,
+            key="harness_read_submit",
+            disabled=not available,
+        )
+
+    def candidate_selector() -> None:
+        result = st.session_state.get("harness_result")
+        if result is None or not result.candidates:
+            return
+        options = {book.get("book_id"): book for book in result.candidates}
+        choice = st.selectbox(
+            messages.HARNESS_AMBIGUOUS_HEADER,
+            options=list(options),
+            format_func=lambda value: options[value].get("title", str(value)),
+            key="harness_candidate",
+        )
+        if st.button(
+            messages.HARNESS_AMBIGUOUS_CHOOSE,
+            key="harness_choose_book",
+        ):
+            request = st.session_state.get("harness_request", "")
+            _run_harness(
+                "read",
+                lambda on_event: services.harness_read(
+                    request, choice, on_event=on_event
+                ),
+            )
+
+    if not submitted:
+        candidate_selector()
+        return
+    try:
+        request = validation.validate_question(
+            st.session_state.get("harness_request", ""),
+            settings.QUERY_MAX_CHARS,
+        )
+    except validation.DemoValidationError as exc:
+        logger.warning("validation failed code=%s", exc.code)
+        st.error(messages.validation_message(exc.code))
+        return
+    _run_harness(
+        "read",
+        lambda on_event: services.harness_read(request, on_event=on_event),
+    )
+    candidate_selector()
+
+
+def _render_harness_tab() -> None:
+    st.header(messages.HARNESS_HEADER)
+    st.markdown(messages.HARNESS_HELP)
+    mode = st.radio(
+        messages.HARNESS_MODE_LABEL,
+        [
+            messages.HARNESS_MODE_LIBRARY,
+            messages.HARNESS_MODE_INGEST,
+            messages.HARNESS_MODE_READ,
+        ],
+        horizontal=True,
+        key="harness_mode",
+    )
+    if mode == messages.HARNESS_MODE_LIBRARY:
+        _render_harness_library()
+    elif mode == messages.HARNESS_MODE_INGEST:
+        _render_harness_ingest()
+    else:
+        _render_harness_read()
+    _render_harness_result()
+
+
 def main() -> None:
     startup(services.get_db_path(), settings.LOG_FILE, services.generator_available())
     try:
         st.title(messages.APP_TITLE)
         st.markdown(messages.APP_HEADER)
         _render_sidebar()
-        ingest_tab, ask_tab = st.tabs([messages.TAB_INGEST, messages.TAB_ASK])
+        ingest_tab, ask_tab, harness_tab = st.tabs(
+            [messages.TAB_INGEST, messages.TAB_ASK, messages.TAB_HARNESS]
+        )
         with ingest_tab:
             _render_ingestion_tab()
         with ask_tab:
             _render_questions_tab()
+        with harness_tab:
+            _render_harness_tab()
     except Exception as exc:
         logger.exception("render failed error_type=%s", type(exc).__name__)
         st.error(messages.VALIDATION_MESSAGES["internal_error"])

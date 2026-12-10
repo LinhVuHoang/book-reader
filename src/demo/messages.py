@@ -200,3 +200,135 @@ def continuation_question(title: str, next_page: int) -> str:
     return EXAMPLE_CONTENT_RANGE.format(
         title=title, start=next_page, end=next_page
     )
+
+
+TAB_HARNESS = "3. Harness"
+HARNESS_HEADER = "Harness: planner, generator, evaluator"
+HARNESS_HELP = (
+    "Mỗi lần chạy có ba bước: lập kế hoạch, thực thi qua công cụ, rồi kiểm chứng "
+    "kết quả. Kết quả chỉ được coi là đã kiểm chứng khi bước kiểm chứng đạt."
+)
+HARNESS_MODE_LABEL = "Chọn luồng"
+HARNESS_MODE_LIBRARY = "Thư viện"
+HARNESS_MODE_INGEST = "Nạp sách"
+HARNESS_MODE_READ = "Đọc sách"
+HARNESS_TITLE_FILTER_LABEL = "Lọc theo tiêu đề (không bắt buộc)"
+HARNESS_ONLY_COMPLETED_LABEL = "Chỉ sách đã xử lý xong"
+HARNESS_RUN_LIBRARY = "Chạy luồng thư viện"
+HARNESS_PDF_LABEL = "Chọn một file PDF"
+HARNESS_TITLE_LABEL = "Tiêu đề (không bắt buộc)"
+HARNESS_RUN_INGEST = "Chạy luồng nạp sách"
+HARNESS_REQUEST_LABEL = "Yêu cầu đọc sách"
+HARNESS_REQUEST_HELP = (
+    "Ví dụ: \"Tóm tắt sách X trang 1 đến 10\" hoặc \"Cho nội dung sách X\"."
+)
+HARNESS_RUN_READ = "Chạy luồng đọc sách"
+HARNESS_READ_KEY_WARNING = (
+    "Luồng đọc cần GEMINI_API_KEY. Hai luồng còn lại vẫn dùng được."
+)
+HARNESS_EXAMPLES_TITLE = "Ví dụ yêu cầu"
+HARNESS_PROGRESS = "Đang chạy harness..."
+HARNESS_STATUS_LABEL = "Trạng thái"
+HARNESS_PLANNER_EXPANDER = "Planner: kế hoạch"
+HARNESS_GENERATOR_EXPANDER = "Generator: kết quả thực thi"
+HARNESS_EVALUATOR_EXPANDER = "Evaluator: kiểm chứng"
+HARNESS_BOOKS_HEADER = "Sách trong thư viện"
+HARNESS_CHECKS_HEADER = "Các bước kiểm tra"
+HARNESS_SCORES_HEADER = "Điểm"
+HARNESS_CHECK_NAME = "Bước kiểm tra"
+HARNESS_CHECK_PASSED = "Đạt"
+HARNESS_CHECK_DETAIL = "Chi tiết"
+HARNESS_TOOL_CALLS = "Số lần gọi công cụ"
+HARNESS_LLM_CALLS = "Số lần gọi LLM"
+HARNESS_ROUNDS = "Số vòng"
+HARNESS_SECONDS = "Thời gian (giây)"
+HARNESS_PAGES_READ = "Số trang đã đọc"
+HARNESS_NOT_VERIFIED = (
+    "Kết quả này chưa đạt kiểm chứng. Nội dung bên dưới chỉ để tham khảo."
+)
+HARNESS_AMBIGUOUS_HEADER = "Nhiều sách trùng tên. Hãy chọn một sách:"
+HARNESS_AMBIGUOUS_CHOOSE = "Chạy lại với sách đã chọn"
+HARNESS_INGEST_DETAILS = "Chi tiết lần nạp sách"
+
+HARNESS_STAGE_NAMES = {
+    "planner": "Lập kế hoạch",
+    "generator": "Thực thi",
+    "evaluator": "Kiểm chứng",
+}
+
+HARNESS_STATUS_NAMES = {
+    "passed": "Đã kiểm chứng",
+    "failed": "Chưa đạt kiểm chứng",
+    "rejected": "Bị từ chối",
+    "error": "Lỗi",
+}
+
+HARNESS_CHECK_NAMES = {
+    "tool_ok": "Công cụ chạy thành công",
+    "count_matches": "Số sách khớp",
+    "filter_respected": "Đúng bộ lọc",
+    "no_deleted_books": "Không có sách đã xóa",
+    "matches_database": "Khớp cơ sở dữ liệu",
+    "ordered_by_id": "Đúng thứ tự mã sách",
+    "book_exists_completed": "Sách tồn tại và đã xử lý xong",
+    "book_in_database": "Sách có trong cơ sở dữ liệu",
+    "title_as_requested": "Đúng tiêu đề",
+    "page_count_matches": "Đủ số trang",
+    "page_methods_valid": "Cách đọc từng trang hợp lệ",
+    "ocr_confidence_valid": "Độ tin cậy OCR hợp lệ",
+    "report_matches_database": "Báo cáo khớp cơ sở dữ liệu",
+    "chunks_contiguous": "Các đoạn liên tục",
+    "chunk_offsets_valid": "Vị trí đoạn hợp lệ",
+    "chunks_reconstruct": "Ghép lại đúng văn bản đoạn",
+    "pages_fully_covered": "Phủ đủ toàn bộ trang",
+    "books_unchanged": "Không thay đổi thư viện",
+    "failure_is_clean": "Không để lại dữ liệu dở",
+    "all_batches_done": "Đủ các lô",
+    "pages_exactly_once": "Mỗi trang đọc một lần",
+    "no_tool_errors": "Không có lỗi công cụ",
+    "truncation_consistent": "Cắt nội dung nhất quán",
+    "content_present": "Có nội dung",
+    "within_max_chars": "Trong giới hạn ký tự",
+    "verbatim_matches_database": "Khớp nguyên văn cơ sở dữ liệu",
+    "summary_not_empty": "Tóm tắt không trống",
+    "summary_shorter_than_source": "Tóm tắt ngắn hơn nguồn",
+    "citations_in_range": "Trích dẫn đúng phạm vi",
+}
+
+HARNESS_MESSAGES = {
+    "file_not_found": "Không tìm thấy file trong thư mục đầu vào.",
+    "path_not_allowed": "Đường dẫn file không được phép.",
+    "invalid_format": "Chỉ nhận file PDF hợp lệ.",
+    "empty_input": "File trống.",
+    "file_too_large": "File vượt quá giới hạn kích thước.",
+    "pdf_unreadable": "Không đọc được file PDF.",
+    "duplicate_book": "Sách này đã có trong thư viện.",
+    "invalid_title": "Tiêu đề không hợp lệ.",
+    "invalid_request": "Yêu cầu không hợp lệ.",
+    "unsupported_request": "Yêu cầu này chưa được hỗ trợ.",
+    "parse_error": "Không hiểu được yêu cầu.",
+    "book_not_found": "Không tìm thấy sách trong thư viện.",
+    "ambiguous_book": "Có nhiều sách trùng tên. Hãy chọn một sách.",
+    "book_not_ready": "Sách chưa sẵn sàng.",
+    "invalid_page_range": "Phạm vi trang không hợp lệ.",
+    "page_out_of_range": "Số trang nằm ngoài phạm vi của sách.",
+    "too_many_batches": "Yêu cầu quá nhiều trang. Hãy chọn ít trang hơn.",
+    "tool_error": "Công cụ báo lỗi khi thực thi.",
+    "llm_error": "Dịch vụ Gemini gặp sự cố.",
+    "config_error": "Chưa cấu hình GEMINI_API_KEY.",
+    "budget_exceeded": "Đã dùng hết hạn mức gọi LLM cho lần chạy này.",
+    "evaluator_error": "Bước kiểm chứng gặp lỗi.",
+    "internal_error": "Đã xảy ra lỗi. Vui lòng thử lại sau.",
+}
+
+
+def message_for_harness(code: str | None, details=None) -> str:
+    if code == "tool_error" and isinstance(details, dict):
+        inner = details.get("error_code")
+        if inner in INGESTION_MESSAGES:
+            return INGESTION_MESSAGES[inner]
+    if code == "busy":
+        return VALIDATION_MESSAGES["busy"]
+    if code is None:
+        return VALIDATION_MESSAGES["generic_error"]
+    return HARNESS_MESSAGES.get(code, VALIDATION_MESSAGES["generic_error"])

@@ -80,18 +80,18 @@ Goal: a local MCP server, started with `python -m src.mcp_server`, that exposes 
 
 ### Step 9: Connection test with Claude Desktop (the person)
 This step is done by hand, not by the agent. Tick each item and write the result in `docs/MCP_layer-design.md`.
-- [ ] 1. Copy `docs/claude_desktop_config.example.json` into `claude_desktop_config.json` (merge into `mcpServers` if the file already has servers), replace the placeholders with the real absolute paths, and use doubled backslashes.
-- [ ] 2. Quit Claude Desktop completely and start it again.
-- [ ] 3. Check that the `book-reader` server is listed with three tools; if not, read the project log file and the client's server logs.
-- [ ] 4. Ask: "List the books in the library." Approve the call. The result lists the books.
-- [ ] 5. Copy a PDF into `data/inbox/` and ask Claude to add it with a title. Check the result and `list_books`.
-- [ ] 6. Ask for pages 1 to 2 of that book by title. The text matches the PDF.
-- [ ] 7. Ask for a summary of pages 1 to 5. Claude reads the pages and summarizes them itself.
-- [ ] 8. Try an unknown title, an ambiguous title (two books with similar titles), a page beyond the end, and a path outside the input folder. Each gives a clear error and Claude explains it.
-- [ ] 9. Read a long range and check that Claude continues with `next_page` when `truncated` is true; if results are too large for the client, lower `TOOLS_MAX_CHARS` in the `env` block.
-- [ ] 10. Ingest a scanned PDF and note how long it takes and whether the client waits for it. Record any time-out.
-- [ ] 11. Check the project log file: events are there, with no path, title or page text.
-- [ ] 12. Move this plan to `docs/exec-plans/completed/` and update the exec-plan row in `AGENTS.md`.
+- [x] 1. Copy `docs/claude_desktop_config.example.json` into `claude_desktop_config.json` (merge into `mcpServers` if the file already has servers), replace the placeholders with the real absolute paths, and use doubled backslashes.
+- [x] 2. Quit Claude Desktop completely and start it again.
+- [x] 3. Check that the `book-reader` server is listed with three tools; if not, read the project log file and the client's server logs.
+- [x] 4. Ask: "List the books in the library." Approve the call. The result lists the books.
+- [x] 5. Copy a PDF into `data/inbox/` and ask Claude to add it with a title. Check the result and `list_books`.
+- [x] 6. Ask for pages 1 to 2 of that book by title. The text matches the PDF.
+- [x] 7. Ask for a summary of pages 1 to 5. Claude reads the pages and summarizes them itself.
+- [x] 8. Try an unknown title, an ambiguous title (two books with similar titles), a page beyond the end, and a path outside the input folder. Each gives a clear error and Claude explains it.
+- [x] 9. Read a long range and check that Claude continues with `next_page` when `truncated` is true; if results are too large for the client, lower `TOOLS_MAX_CHARS` in the `env` block.
+- [x] 10. Ingest a scanned PDF and note how long it takes and whether the client waits for it. Record any time-out.
+- [x] 11. Check the project log file: events are there, with no path, title or page text.
+- [x] 12. Move this plan to `docs/exec-plans/completed/` and update the exec-plan row in `AGENTS.md`.
 
 ## Out of scope
 

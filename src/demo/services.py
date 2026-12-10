@@ -13,10 +13,20 @@ from config import settings
 from src.database import repository
 from src.generator.schemas import QueryResponse
 from src.generator.service import answer_query
+from src.harness import (
+    HarnessDeps,
+    HarnessResult,
+    run_ingest,
+    run_library,
+    run_read,
+    stage_pdf,
+    unstage,
+)
 from src.ingestion.errors import IngestionError
 from src.ingestion.image_to_pdf import images_to_pdf
 from src.ingestion.pipeline import ingest_pdf
 
+from . import validation
 from .messages import message_for_code, message_for_exception
 
 logger = logging.getLogger(__name__)
@@ -265,3 +275,117 @@ def ask(query: str) -> QueryResponse:
             type(exc).__name__,
         )
         return QueryResponse(status="error", error_code="internal_error")
+
+
+def get_harness_deps() -> HarnessDeps | None:
+    return None
+
+
+def _busy_result() -> HarnessResult:
+    return HarnessResult(
+        flow="ingest",
+        status="error",
+        error_code="busy",
+        error_message=message_for_code("busy"),
+    )
+
+
+def harness_library(
+    title_contains: str | None = None,
+    only_completed: bool = False,
+    on_event=None,
+) -> HarnessResult:
+    logger.info("harness run started flow=library")
+    try:
+        return run_library(
+            title_contains,
+            only_completed,
+            deps=get_harness_deps(),
+            on_event=on_event,
+        )
+    except Exception as exc:
+        logger.exception(
+            "harness run failed flow=library error_type=%s", type(exc).__name__
+        )
+        return HarnessResult(
+            flow="library",
+            status="error",
+            error_code="internal_error",
+            error_message=message_for_code("internal_error"),
+        )
+
+
+def harness_ingest(
+    item: UploadedItem, title: str | None = None, on_event=None
+) -> HarnessResult:
+    if not _ingest_lock.acquire(blocking=False):
+        logger.warning("harness ingestion rejected status=busy")
+        return _busy_result()
+
+    staged: str | None = None
+    try:
+        kind = validation.validate_uploads(
+            [(item.name, item.data)], settings.DEMO_MAX_UPLOAD_MB, 1
+        )
+        if kind != "pdf":
+            raise validation.DemoValidationError("unsupported_type")
+        staged = stage_pdf(item.name, item.data)
+        logger.info("harness run started flow=ingest")
+        result = run_ingest(
+            staged,
+            title,
+            deps=get_harness_deps(),
+            on_event=on_event,
+        )
+        if result.status != "passed":
+            unstage(staged)
+        return result
+    except validation.DemoValidationError as exc:
+        logger.warning("harness upload validation failed code=%s", exc.code)
+        if staged is not None:
+            unstage(staged)
+        return HarnessResult(
+            flow="ingest",
+            status="rejected",
+            error_code=exc.code,
+            error_message=message_for_code(exc.code),
+        )
+    except Exception as exc:
+        logger.exception(
+            "harness run failed flow=ingest error_type=%s", type(exc).__name__
+        )
+        if staged is not None:
+            unstage(staged)
+        return HarnessResult(
+            flow="ingest",
+            status="error",
+            error_code="internal_error",
+            error_message=message_for_code("internal_error"),
+        )
+    finally:
+        _ingest_lock.release()
+
+
+def harness_read(
+    request: str,
+    book_id: int | None = None,
+    on_event=None,
+) -> HarnessResult:
+    logger.info("harness run started flow=read")
+    try:
+        return run_read(
+            request,
+            book_id=book_id,
+            deps=get_harness_deps(),
+            on_event=on_event,
+        )
+    except Exception as exc:
+        logger.exception(
+            "harness run failed flow=read error_type=%s", type(exc).__name__
+        )
+        return HarnessResult(
+            flow="read",
+            status="error",
+            error_code="internal_error",
+            error_message=message_for_code("internal_error"),
+        )

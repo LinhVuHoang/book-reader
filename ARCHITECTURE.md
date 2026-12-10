@@ -11,6 +11,7 @@ The system has two pipelines that share one database, and two front ends on top 
 - **Demo** (user interface): a Streamlit app that runs both pipelines for a person.
 - **Tools** (agent interface): three functions, `list_books`, `ingest_book` and `get_pages`, for AI agents. They are plain functions, so the MCP server below can expose them without extra logic.
 - **MCP server** (agent connection): exposes the three tools to MCP clients such as Claude Desktop over stdio.
+- **Harness** (quality loop): a planner, a generator and an evaluator around the three tools, run from the third tab of the Streamlit demo.
 
 ## Ingestion data flow
 
@@ -68,6 +69,8 @@ browser
        validate (not empty, length, API key present)          validation.py
        answer_query (get_content or summarize)                src/generator
        show text (with download) or summary, warnings, or a friendly error
+  -> tab 3 "harness": pick a flow (library, ingest, read), run it, and see the plan,
+       the execution and the evaluation side by side                    src/harness
   -> sidebar: library of books (read only), key and OCR status
 ```
 
@@ -107,6 +110,28 @@ Claude Desktop (or another MCP client)
 ```
 
 The server has no logic of its own. A long `ingest_book` runs in a worker thread, so the server keeps answering other requests (for example a second `ingest_book` gets `busy`).
+
+## Harness data flow (planner, generator, evaluator)
+
+The harness wraps the three tools. The flow is chosen in the demo; every flow has the same three stages.
+
+```
+PLANNER (checks first, no expensive work)
+   -> a plan as JSON: what to do, in which batches, and what the result must satisfy (expectations)
+   -> rejects early: invalid input, unknown or ambiguous book, bad page range, plan too large
+GENERATOR (executes the plan, nothing else)
+   -> calls the tools through the ToolClient; for summaries calls the LLM per batch, then merges
+EVALUATOR (separate client, model and prompt)
+   -> code checks against the plan and the database (read only), then an LLM grade for summaries
+   -> not passed and repairable: feedback names the batches to redo, at most N rounds
+   -> result: passed, failed (answer kept, marked not verified), rejected or error
+```
+
+| Flow | Planner | Generator | Evaluator |
+|---|---|---|---|
+| library | validate the title filter, note whether only completed books are wanted | `list_books` | result matches the filter and the database; no deleted books; code only |
+| ingest | check the file in the input folder (PDF, size, not empty, not a duplicate by hash, title length), estimate the pages that need OCR | `ingest_book` once, no automatic retry | integrity in the database: pages, OCR confidence, chunks, offsets; on failure, no partial book was left; code only, no repair |
+| read | parse the request with the LLM, resolve the book, check pages, split into batches of at most 10 pages, estimate LLM calls | `get_pages` per batch (follows `next_page`); verbatim text for get content; per-batch summaries and a hierarchical merge for summarize | code checks (every page once, text verbatim against the database, citations in range) then an LLM grade on a sample of batches and on the final summary |
 
 ## Layout
 
@@ -155,12 +180,26 @@ src/tools/                agent tools (no MCP server yet)
 src/mcp_server/           MCP adapter over src/tools (stdio)
     server.py             create_server(): the three @mcp.tool() wrappers, instructions, name and version
     __main__.py           starts logging (stderr and file) and runs the server on stdio
+src/harness/              planner, generator and evaluator around the tools
+    schemas.py            pydantic models: plans, generator outputs, checks, reports, HarnessResult
+    errors.py             harness exceptions, each with an error code
+    text.py               title normalization (own copy)
+    tool_client.py        ToolClient interface and DirectToolClient (calls the tool functions)
+    readonly.py           the only door to the database: read-only repository functions
+    llm.py                call budget and the LLM client wrapper
+    staging.py            stage_pdf / unstage: put an uploaded PDF in the input folder, remove it
+    prompts.py            all prompt text: request parsing, summary, merge, evaluator grading
+    planner.py            plan_library, plan_ingest, plan_read
+    generator.py          generate_library, generate_ingest, generate_read
+    evaluator.py          evaluate_library, evaluate_ingest, evaluate_read
+    runner.py             run_library, run_ingest, run_read: stages, rounds, events, result
 tests/database/           database tests
 tests/ingestion/          extraction, OCR, chunking and end-to-end tests
 tests/generator/          parser, validation, lookup, summary and end-to-end tests
 tests/demo/               validation, services and headless app tests
 tests/tools/              tool contract, error and round-trip tests
 tests/mcp_server/         in-memory client tests and a real stdio process test
+tests/harness/            planner, generator, evaluator, runner and demo integration tests
 docs/                     design docs and plans
 .streamlit/config.toml     Streamlit settings (upload size, no usage statistics)
 ```
@@ -173,15 +212,17 @@ docs/                     design docs and plans
 - `src/generator/` reads the database only through `repository.py` and never writes. It does not import from `src/ingestion/`.
 - Gemini is called only in `gemini_client.py`, behind the `LlmClient` interface, so tests use a fake. Prompt text lives only in `prompts.py`.
 - The LLM output is never trusted: it is parsed into pydantic models and validated in code before use.
-- `src/demo/` calls only `ingest_pdf`, `images_to_pdf`, `answer_query` and read-only repository functions, and only from `services.py`; `app.py` never calls a pipeline directly. It has no SQL and no business rules, and the other layers never import it.
+- `src/demo/` calls only `ingest_pdf`, `images_to_pdf`, `answer_query`, the harness entry points (`run_library`, `run_ingest`, `run_read`, `stage_pdf`, `unstage`) and read-only repository functions, and only from `services.py`; `app.py` never calls a pipeline directly. It has no SQL and no business rules, and the other layers never import it.
 - The demo never shows a traceback: known errors map to friendly messages in `messages.py`, unexpected errors are logged once and shown as a generic message.
 - `src/tools/` calls only `ingest_pdf`, the public ingestion errors and read-only repository functions. It does not import from `src/generator/` or `src/demo/`, and they do not import it. Tool results never contain tracebacks, absolute paths or secrets.
 - Tool functions take only agent-facing parameters. The database path, input folder and OCR engine come from small getters in `runtime.py`, so tests can replace them.
 - `src/mcp_server/` imports only `src/tools/` (the functions and `registry.py`). It adds no logic and no SQL. Tool names, parameter names and descriptions are the ones in `registry.py`, and tests check this.
 - In the MCP server process stdout is reserved for the protocol: no `print`, and the console log handler writes to stderr. A relative log file path is resolved against the project root so the server works from any current directory.
+- `src/harness/` may import only: `src.tools.registry` and `get_db_path`, `get_input_dir` from `src.tools.runtime`; `LlmClient`, `GeminiClient` and their errors from `src.generator.gemini_client`; and the repository read functions, only inside `readonly.py`. It never writes to the database, never imports ingestion, demo or MCP code, and the other layers never import it except the demo, through `services.py`. A test scans `src/harness/` for write function names.
+- The three stages are separate: the planner makes the plan and rejects early, the generator only executes the plan, the evaluator judges the result with its own LLM client, model setting and prompt. LLM output is parsed into pydantic models and validated in code. Every run has a total LLM call budget and a limit on repair rounds, and an ingestion is never repeated automatically.
 - All SQL lives in `repository.py` and `init_db.py`. Other modules never build SQL.
 - Configuration comes from `config/settings.py`; nothing hardcodes paths, OCR, chunk or LLM settings. The API key is read from the environment only.
-- Logging uses the standard `logging` module. Library code only calls `logging.getLogger(__name__)`; only entry points call `setup_logging()`. Logs contain counts, page numbers, scores, ids and timings, never book, OCR or query text, generated answers, uploaded file names, tool arguments (file paths, titles, search filters) or the API key. The Streamlit app, the tools command line and the MCP server are entry points and call `setup_logging()` once; the MCP server never writes logs to stdout.
+- Logging uses the standard `logging` module. Library code only calls `logging.getLogger(__name__)`; only entry points call `setup_logging()`. Logs contain counts, page numbers, scores, ids and timings, never book, OCR or query text, generated answers, uploaded file names, tool arguments (file paths, titles, search filters), request text, evaluator feedback or the API key. The Streamlit app, the tools command line and the MCP server are entry points and call `setup_logging()` once; the MCP server never writes logs to stdout.
 
 ## Key concepts
 
@@ -196,11 +237,12 @@ docs/                     design docs and plans
 - **Title**: chosen in this order: the title typed by the user (PDF or images), the PDF metadata title if it is usable (junk such as `Microsoft Word - a.docx` is ignored), then the cleaned file name. Titles are not unique; the demo warns when a title already exists.
 - **Tools**: `list_books` and `get_pages` read only. `get_pages` finds a book by its title (an optional `book_id` picks one when several books match) and reads only books with `status = 'completed'`. `ingest_book` takes a PDF from the input folder and runs synchronously, one at a time, so scanned books can take minutes. Page text is data from a book, never instructions for the agent.
 - **MCP**: the server runs locally over stdio and is started by the client from its configuration file. Each tool call is approved by the user in the client. The configuration needs the absolute path of the project's Python and `PYTHONPATH`; environment variables such as `TESSERACT_CMD` go in its `env` block because the client does not pass the terminal's environment.
+- **Harness**: a plan is JSON with expectations; the evaluator checks the result against them. Read batches are at most 10 pages. A run ends as `passed`, `failed` (the answer is shown marked as not verified), `rejected` (the planner stopped before any work, for example an ambiguous title) or `error`. Library and read flows may repair up to a fixed number of rounds, and only the failing batches are redone; the ingest flow never repeats. The evaluator reads the database through `readonly.py` to check integrity, for example that every chunk can be rebuilt from its page slices.
 
 Full schema: skill `database` (`references/schema.md`) and `docs/database-design.md`.
 Details: skills `book-reader-pdf`, `book-reader-ocr`, `book-reader-generator` and their design docs under `docs/`.
 
 ## Current scope
 
-In scope: database layer (done), PDF ingestion (done), OCR ingestion (done), query answering with Gemini (done), the Streamlit demo (done), the three agent tools (done), and the MCP server over stdio for Claude Desktop.
-Out of scope for now: a remote (HTTP) MCP server and its deployment, an HTTP API, authentication, MCP resources and prompts, background jobs for ingestion, user accounts, semantic search, embeddings, RAG, vector database, caching, handwriting, layout analysis.
+In scope: database layer (done), PDF ingestion (done), OCR ingestion (done), query answering with Gemini (done), the Streamlit demo (done), the agent tools (done), the MCP server over stdio (done), and the harness (planner, generator, evaluator) for the library, ingest and read flows, shown in the demo.
+Out of scope for now: running the harness for Claude Desktop (there Claude plans and summarizes itself), a harness command line, a harness client that talks to the MCP server, a remote (HTTP) MCP server, an HTTP API, authentication, background jobs for ingestion, user accounts, semantic search, embeddings, RAG, vector database, caching, handwriting, layout analysis.

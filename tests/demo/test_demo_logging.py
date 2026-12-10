@@ -151,4 +151,4 @@ def test_unexpected_render_error_shows_generic_message_and_recovers(
 
     at.run()
     assert not at.exception
-    assert len(at.form_submit_button) == 2
+    assert len(at.form_submit_button) == 3

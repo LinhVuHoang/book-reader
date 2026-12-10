@@ -22,20 +22,24 @@ Read only the documents relevant to the current task.
 | Agent tools `list_books`, `ingest_book`, `get_pages` (plain Python functions that a later MCP server will expose): contracts, errors, path safety, tests | skill `book-reader-tools` (`.opencode/skills/book-reader-tools/SKILL.md`) |
 | How the tools layer was built, how to run it | `docs/Tools_layer-design.md` |
 | MCP server (`@mcp.tool()`, stdio, Claude Desktop): wrappers, logging rules for stdio, tests, config example | skill `book-reader-mcp` (`.opencode/skills/book-reader-mcp/SKILL.md`) |
-| How the MCP server was built, how to connect it (exists after the MCP plan is done) | `docs/MCP_layer-design.md` |
+| How the MCP server was built, how to connect it | `docs/MCP_layer-design.md` |
+| Harness (planner, generator, evaluator) around the three tools, shown in the Streamlit demo: flows, checks, budgets, tests | skill `book-reader-harness` (`.opencode/skills/book-reader-harness/SKILL.md`) |
+| How the harness was built, how to run it | `docs/Harness_layer-design.md` |
 | Other design decisions and rationale | `docs/design-docs/` |
-| Current task and progress | `docs/exec-plans/active/` (MCP server: `mcp-server.md`) |
-| Finished plans (history only) | `docs/exec-plans/completed/` |
+| Current task and progress | `docs/exec-plans/active/` |
+| Finished plans (history only) | `docs/exec-plans/completed/` (`mcp-server.md`, `harness.md`) |
 
 ## Rules
 
 - Only read documents related to the current task; do not load everything.
 - If documents conflict, the more specific one wins (a skill or design doc over this file).
-- Keep layers separate: `src/database/` (SQLite only), `src/ingestion/` (PDF and OCR, writes through `repository.py`), `src/generator/` (answers queries, only reads through `repository.py`, never writes), `src/demo/` (Streamlit user interface), `src/tools/` (functions for AI agents) and `src/mcp_server/` (MCP adapter). Layers never import each other's internals.
-- `src/demo/` is presentation only. It calls the public entry points `ingest_pdf`, `images_to_pdf` and `answer_query`, plus read-only repository functions. It contains no business logic and no SQL, and it never changes the other layers.
+- Keep layers separate: `src/database/` (SQLite only), `src/ingestion/` (PDF and OCR, writes through `repository.py`), `src/generator/` (answers queries, only reads through `repository.py`, never writes), `src/demo/` (Streamlit user interface), `src/tools/` (functions for AI agents), `src/mcp_server/` (MCP adapter) and `src/harness/` (planner, generator and evaluator around the tools). Layers never import each other's internals.
+- `src/demo/` is presentation only. It calls the public entry points `ingest_pdf`, `images_to_pdf`, `answer_query` and the harness entry points (`run_library`, `run_ingest`, `run_read`, `stage_pdf`, `unstage`), plus read-only repository functions. It contains no business logic and no SQL, and it never changes the other layers.
 - `src/tools/` holds the three agent tools (`list_books`, `ingest_book`, `get_pages`) as plain Python functions that return JSON-serializable dicts: `status` is `ok`, or `error` with an `error_code` and a `message`. Expected errors are returned, never raised. The tools read only through `repository.py`, write only by calling `ingest_pdf`, and import no internals of the generator or the demo. `ingest_book` reads files only inside the configured input folder. The MCP server only exposes them.
 - `src/mcp_server/` is a thin adapter over `src/tools/`: it registers the three tools with `@mcp.tool()` and forwards each call, running the blocking tool function in a worker thread. It adds no logic, no SQL and no settings of its own. It runs over stdio for Claude Desktop only.
 - In the MCP server process stdout belongs to the protocol: never use `print`, and never send logs to stdout. Logs go to stderr and to the log file, and a relative log path is resolved against the project root, not the current directory.
+- `src/harness/` runs three flows (library, ingest, read) as planner, then generator, then evaluator, and is shown in the third tab of the demo. It may import only: `src.tools.registry` (the tool functions) and `get_db_path` and `get_input_dir` from `src.tools.runtime`; `LlmClient`, `GeminiClient` and their errors from `src.generator.gemini_client`; and read-only repository functions, only through `src/harness/readonly.py`. It never imports ingestion, demo or MCP code and never changes another layer.
+- Harness roles stay separate: the planner decides and checks input before any expensive work, the generator only executes the plan, and the evaluator checks the result with its own LLM client, model setting and prompt. LLM output is data and is validated in code. Every run has a call budget and a limit on repair rounds. Ingestion is never repeated automatically.
 - Do not add dependencies beyond those required by a skill or the active plan.
 - Stay within the current scope. Do not implement vector search, embeddings, RAG, an HTTP API or a remote (HTTP) MCP server until a plan in `docs/exec-plans/active/` says so.
 - Ingestion accepts PDF files only. Images must first be converted to PDF (`images_to_pdf`); other formats are rejected.
@@ -43,12 +47,12 @@ Read only the documents relevant to the current task.
 - Supported user queries are exactly two: summarize a book or page range, and return the content of a book or page range. Anything else is reported as unsupported, never guessed.
 - Secrets: `GEMINI_API_KEY` comes only from the environment through `config/settings.py`. Never hardcode it, commit it, print it or log it.
 - Demo safety: validate every upload and question before calling a pipeline; save uploads only in a temporary directory under a sanitized file name and delete it afterwards; never show a traceback in the user interface (show a friendly message and log the error once); run one ingestion at a time.
-- Do not hardcode paths, OCR, chunk, LLM, demo or tools settings; read them from `config/settings.py`.
-- Use the `logging` module, never `print`. Never log book text, OCR text, user query text, generated answers, uploaded file names, tool arguments (file paths, titles, search filters) or the API key (log counts, page numbers, scores, ids and timings only).
+- Do not hardcode paths, OCR, chunk, LLM, demo, tools or harness settings; read them from `config/settings.py`.
+- Use the `logging` module, never `print`. Never log book text, OCR text, user query text, generated answers, uploaded file names, tool arguments (file paths, titles, search filters), request text, evaluator feedback or the API key (log counts, page numbers, scores, ids and timings only).
 - `docs/exec-plans/active/` holds the plans in progress. Read the plan that matches the current task. If more than one matches or none does, ask which one to use.
 - When working from an exec plan, follow its steps in order, tick completed steps, and add notes.
 - When a plan is finished, move it to `docs/exec-plans/completed/` and update the exec-plan row in the table above.
-- Record important design decisions in `docs/design-docs/`; database decisions go in `docs/database-design.md`, PDF ingestion decisions in `docs/PDF_layer-design.md`, OCR decisions in `docs/OCR_layer-design.md`, generator decisions in `docs/Generator_layer-design.md`, demo decisions in `docs/Demo_layer-design.md`, tools decisions in `docs/Tools_layer-design.md` and MCP decisions in `docs/MCP_layer-design.md`.
+- Record important design decisions in `docs/design-docs/`; database decisions go in `docs/database-design.md`, PDF ingestion decisions in `docs/PDF_layer-design.md`, OCR decisions in `docs/OCR_layer-design.md`, generator decisions in `docs/Generator_layer-design.md`, demo decisions in `docs/Demo_layer-design.md`, tools decisions in `docs/Tools_layer-design.md`, MCP decisions in `docs/MCP_layer-design.md` and harness decisions in `docs/Harness_layer-design.md`.
 
 ## Commands
 
@@ -63,6 +67,9 @@ python -m pytest tests/tools -m "not ocr"                 # tools tests (no Tess
 python -m src.tools list_books                           # try a tool from the command line (prints JSON)
 python -m pytest tests/mcp_server                        # MCP server tests (in-memory client and a real stdio process)
 python -m src.mcp_server                                 # start the MCP server on stdio (Claude Desktop starts it; it waits for a client)
+mcp dev src/mcp_server/server.py:mcp                     # open the MCP Inspector on localhost to try the tools (needs mcp[cli], Node.js, uv; see the MCP skill)
+python -m pytest tests/harness -m "not ocr and not llm"   # harness tests (fake tools data, fake LLMs, temporary database)
+python -m pytest tests/harness -m llm                    # harness tests with the real Gemini API (needs GEMINI_API_KEY)
 python -m src.generator "Tóm tắt sách X trang 5 đến 10"  # ask one question from the command line
 python -m src.database.init_db                           # initialize the database
 tesseract --list-langs                                   # must list eng and vie

@@ -2,14 +2,15 @@
 
 ## 1. Overview and scope
 
-The demo is a local Streamlit interface for trying the two finished pipelines by hand. It has two tabs and a sidebar:
+The demo is a local Streamlit interface for trying the pipelines by hand. It has three tabs and a sidebar:
 
 - **Nạp sách**: upload one PDF, or several images that are converted to one PDF, with a required book name used as the stored title; see stored title, id, page counts, OCR pages, mean OCR confidence and a per-page table.
 - **Đặt câu hỏi**: ask for stored text or a summary of a book or page range; see the answer, warnings and a `.txt` download for text answers.
+- **3. Harness**: run the planner, generator and evaluator flows (library, ingest, read); see each stage, the status, the checks that passed or failed, the answer and any candidates.
 
-The sidebar lists non-deleted books and shows whether Gemini and OCR are configured. All work is done by `ingest_pdf`, `images_to_pdf`, `answer_query` and read-only repository functions; the demo itself is presentation only.
+The sidebar lists non-deleted books and shows whether Gemini and OCR are configured. All work is done by `ingest_pdf`, `images_to_pdf`, `answer_query`, the harness entry points and read-only repository functions; the demo itself is presentation only.
 
-Out of scope: HTTP API, MCP tools, accounts, editing or deleting books, caching, semantic search, embeddings, RAG and any change to the database, ingestion or generator layers.
+Out of scope: HTTP API, MCP tools, accounts, editing or deleting books, caching, semantic search, embeddings, RAG and any change to the database, ingestion, generator or harness business logic.
 
 ## 2. Architecture
 
@@ -31,6 +32,9 @@ ingest tab: upload + book name -> validate -> services.ingest_upload
          -> st.session_state["ingest_result"] -> render
 question tab: key check -> validate -> services.ask
          -> answer_query -> QueryResponse -> st.session_state["answer"] -> render
+harness tab: mode + inputs -> services.harness_library / harness_ingest / harness_read
+         -> run_library / run_ingest / run_read (events shown with st.status)
+         -> HarnessResult -> st.session_state["harness_result"] -> render
 ```
 
 `app.py` calls only `services.py`. `services.py` never imports ingestion or generator internals beyond their public entry points and read-only repository functions. There is no SQL and no business rule in the UI.
@@ -163,7 +167,7 @@ Logging assertions check `caplog.text` and the on-disk log file. Tests use fake 
 | 1 | Streamlit, started with `python -m streamlit run src/demo/app.py`. | Kept. No HTTP server was needed for the MVP. |
 | 2 | Presentation only: `app.py` calls `services.py`, which calls the public pipelines and read-only repository functions. | Kept. No SQL or business rules in the UI; the only cross-layer change is the optional `title` override in decision 15. |
 | 3 | The interface is in Vietnamese; all text lives in `messages.py`. | Kept. Tests check that no message contains paths, traces or secrets. |
-| 4 | Two tabs and a sidebar with the library and status. | Kept. Forms and session state make both flows usable across reruns. |
+| 4 | Three tabs (ingest, questions, harness) and a sidebar with the library and status. | Changed when the harness was added. Forms and session state make all three flows usable across reruns. |
 | 5 | One PDF or up to `DEMO_MAX_IMAGES` images; never mixed. | Kept. Upload validation runs before the service call. |
 | 6 | The question box uses Gemini parsing with four example buttons and is disabled without a key. | Kept. Ingestion still works when the key is absent. |
 | 7 | Demo validation is a friendly early check; the layers remain the authority. | Kept. Every layer exception code is mapped to a message. |
@@ -172,14 +176,16 @@ Logging assertions check `caplog.text` and the on-disk log file. Tests use fake 
 | 10 | Logs never contain file contents, uploaded file names, question text, answers or the key. | Kept and strengthened. A handler filter redacts upstream `file_name=...` values; tests check both `caplog` and the log file. |
 | 11 | Results survive reruns; a truncated answer offers a continuation button. | Kept. `ingest_result` and `answer` live in `st.session_state`. |
 | 12 | The database is initialized at startup. | Kept. `init_db()` is idempotent and runs inside cached `startup()`. |
-| 13 | Tests are headless with `AppTest`, `FakeLlm` and `FakeOcrEngine`; real Tesseract and Gemini tests are optional and marked. | Kept. 129 headless demo tests pass; `ocr` and `llm` remain opt-in and pass in the current environment. |
+| 13 | Tests are headless with `AppTest`, `FakeLlm` and `FakeOcrEngine`; real Tesseract and Gemini tests are optional and marked. | Kept. 135 headless demo tests pass; `ocr` and `llm` remain opt-in and pass in the current environment. |
 | 14 | A PDF title is its metadata title or file name; images use the book-name field. | Changed on user request. The book name is now required for both PDF and images; PDFs (including scanned/OCR PDFs) pass it as `ingest_pdf(title=...)`, while images use the sanitized name of the generated PDF. |
 | 15 | Upstream ingestion log records are redacted centrally. | Added. Reason: the ingestion layer logs `file_name=...`; the demo must not expose uploaded names in its log file. The alternative, changing the ingestion layer, was out of scope. |
 | 16 | `ingest_pdf()` accepts an optional `title` override. | Added with decision 14. `None` preserves the original metadata/file-name fallback; this is the only change outside `src/demo/`. |
+| 17 | A third tab runs the harness flows and shows stages, statuses, checks and candidates. | Added with the harness plan. The tab calls only `services.py`; read mode is disabled without a key because the planner and evaluator need Gemini. |
+| 18 | Harness uploads are staged in the input folder and removed when the run does not pass. | Added with the harness plan. `harness_ingest` validates the upload, calls `stage_pdf`, reuses the one-ingestion lock and calls `unstage` on failure so no leftover file is left behind. |
 
 ## 9. Test summary
 
-`tests/demo/` has 131 tests: 129 run by default, 1 marked `ocr` and 1 marked `llm`. `python -m pytest tests/demo -m "not ocr and not llm" -q` is green, and the full suite reports 348 passed in the current environment.
+`tests/demo/` has 137 tests: 135 run by default, 1 marked `ocr` and 1 marked `llm`. `python -m pytest tests/demo -m "not ocr and not llm" -q` is green, and the full suite passes in the current environment.
 
 Covered: pure validation and messages; every ingestion exception and generator error code; safe stems, temporary-directory cleanup and the lock; library summaries and read-only access; startup, layout, disabled key state and both submit buttons; ingestion success, OCR metrics, all upload failures, image default naming, blank-name rejection for PDF and images, explicit PDF/OCR titles, chunk settings, domain errors and recovery after an unexpected render error; all question examples, content and summary answers, downloads, warnings, truncation, candidates and rerun persistence; logging counts, codes and absence of private text in both `caplog` and the log file.
 
