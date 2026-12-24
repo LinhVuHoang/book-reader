@@ -31,6 +31,19 @@ def test_planner_parses_requests(library) -> None:
     assert (range_plan.start_page, range_plan.end_page) == (2, 4)
 
 
+def test_planner_keeps_volume_words_in_title(add_book) -> None:
+    llms = build_llms()
+    book = add_book("Đấu la đại lục chương cuối", ["one", "two"])
+    plan = plan_read(
+        "Tóm tắt sách Đấu la đại lục chương cuối",
+        llms.planner_llm,
+        DirectToolClient(),
+        ReadOnlyRepo(),
+    )
+    assert plan.intent == "summarize"
+    assert plan.book.book_id == book.id
+
+
 def test_summary_passes_with_real_model(add_book) -> None:
     add_book(
         "Real Summary",

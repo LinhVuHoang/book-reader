@@ -9,25 +9,25 @@ Read only the documents relevant to the current task.
 | Task | Read |
 |---|---|
 | Overall design, module boundaries, data flow | `ARCHITECTURE.md` |
-| Database schema, repository, tests | skill `database` (`.opencode/skills/database/SKILL.md`) |
+| Database schema, repository, tests | skill `database` (`.claude/skills/database/SKILL.md`) |
 | How the database layer was built, how to run it | `docs/database-design.md` |
-| PDF ingestion without OCR: extract pages, chunk, save, logging | skill `book-reader-pdf` (`.opencode/skills/book-reader-pdf/SKILL.md`) |
+| PDF ingestion without OCR: extract pages, chunk, save, logging | skill `book-reader-pdf` (`.claude/skills/book-reader-pdf/SKILL.md`) |
 | How the PDF ingestion layer was built, how to run it | `docs/PDF_layer-design.md` |
-| OCR ingestion: scanned PDFs and images (converted to PDF), confidence check | skill `book-reader-ocr` (`.opencode/skills/book-reader-ocr/SKILL.md`) |
+| OCR ingestion: scanned PDFs and images (converted to PDF), confidence check | skill `book-reader-ocr` (`.claude/skills/book-reader-ocr/SKILL.md`) |
 | How the OCR layer was built, how to run it | `docs/OCR_layer-design.md` |
-| Answering user queries: parse the query with Gemini, find the book and pages, return the content or a summary | skill `book-reader-generator` (`.opencode/skills/book-reader-generator/SKILL.md`) |
+| Answering user queries: parse the query with Gemini, find the book and pages, return the content or a summary | skill `book-reader-generator` (`.claude/skills/book-reader-generator/SKILL.md`) |
 | How the generator layer was built, how to run it | `docs/Generator_layer-design.md` |
-| Streamlit demo: upload and ingest a PDF or images, ask questions (get text or summary), validation, errors, logging | skill `book-reader-demo` (`.opencode/skills/book-reader-demo/SKILL.md`) |
+| Streamlit demo: upload and ingest a PDF or images, ask questions (get text or summary), validation, errors, logging | skill `book-reader-demo` (`.claude/skills/book-reader-demo/SKILL.md`) |
 | How the demo was built, how to run it | `docs/Demo_layer-design.md` |
-| Agent tools `list_books`, `ingest_book`, `get_pages` (plain Python functions that a later MCP server will expose): contracts, errors, path safety, tests | skill `book-reader-tools` (`.opencode/skills/book-reader-tools/SKILL.md`) |
+| Agent tools `list_books`, `ingest_book`, `get_pages` (plain Python functions that a later MCP server will expose): contracts, errors, path safety, tests | skill `book-reader-tools` (`.claude/skills/book-reader-tools/SKILL.md`) |
 | How the tools layer was built, how to run it | `docs/Tools_layer-design.md` |
-| MCP server (`@mcp.tool()`, stdio, Claude Desktop): wrappers, logging rules for stdio, tests, config example | skill `book-reader-mcp` (`.opencode/skills/book-reader-mcp/SKILL.md`) |
+| MCP server (`@mcp.tool()`, stdio, Claude Desktop): wrappers, logging rules for stdio, tests, config example | skill `book-reader-mcp` (`.claude/skills/book-reader-mcp/SKILL.md`) |
 | How the MCP server was built, how to connect it | `docs/MCP_layer-design.md` |
-| Harness (planner, generator, evaluator) around the three tools, shown in the Streamlit demo: flows, checks, budgets, tests | skill `book-reader-harness` (`.opencode/skills/book-reader-harness/SKILL.md`) |
+| Harness (planner, generator, evaluator) around the three tools, shown in the Streamlit demo: flows, checks, budgets, tests | skill `book-reader-harness` (`.claude/skills/book-reader-harness/SKILL.md`) |
 | How the harness was built, how to run it | `docs/Harness_layer-design.md` |
 | Other design decisions and rationale | `docs/design-docs/` |
 | Current task and progress | `docs/exec-plans/active/` |
-| Finished plans (history only) | `docs/exec-plans/completed/` (`mcp-server.md`, `harness.md`) |
+| Finished plans (history only) | `docs/exec-plans/completed/` (`mcp-server.md`, `harness.md`, `book-title-lookup.md`) |
 
 ## Rules
 

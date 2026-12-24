@@ -214,8 +214,15 @@ def _candidates(books: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _contains_words(text: str, words: str) -> bool:
+    """True when words appears in text as whole words ("tap 1" is not in "tap 10")."""
+    if not words:
+        return False
+    return re.search(rf"(?<!\w){re.escape(words)}(?!\w)", text) is not None
+
+
 def _resolve_book_with_tool(
-    title: str, tools: ToolClient
+    title: str, tools: ToolClient, repo: ReadOnlyRepo
 ) -> BookRef:
     result = tools.call("list_books", {"title_contains": title})
     if result.get("status") != "ok":
@@ -226,9 +233,27 @@ def _resolve_book_with_tool(
     books = result.get("books") or []
     wanted = normalize_text(title)
     exact = [book for book in books if normalize_text(book["title"]) == wanted]
-    matches = exact or [
-        book for book in books if wanted in normalize_text(book["title"])
-    ]
+    matches = exact
+    if not matches:
+        matches = [
+            book
+            for book in books
+            if _contains_words(normalize_text(book["title"]), wanted)
+        ]
+        # The tool filter only finds titles that contain the request; also look
+        # for stored titles that the request contains.
+        found = {book["book_id"] for book in matches}
+        matches += [
+            {
+                "book_id": book.id,
+                "title": book.title,
+                "total_pages": book.total_pages,
+                "status": book.status,
+            }
+            for book in repo.list_books()
+            if book.id not in found
+            and _contains_words(wanted, normalize_text(book.title))
+        ]
 
     if not matches:
         raise BookNotFoundError("No book matches that title.")
@@ -333,7 +358,7 @@ def plan_read(
         source_title = book.title
     else:
         source_title = parsed.book_title.strip() if parsed.book_title else ""
-        book = _resolve_book_with_tool(source_title, tools)
+        book = _resolve_book_with_tool(source_title, tools, repo)
 
     if book.status != "completed":
         raise BookNotReadyError("That book is not ready to read yet.")

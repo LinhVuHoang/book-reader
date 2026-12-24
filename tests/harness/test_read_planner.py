@@ -233,3 +233,36 @@ def test_plan_read_ninety_five_pages(add_book) -> None:
     assert len(plan.batches) == 10
     assert (plan.batches[-1].start_page, plan.batches[-1].end_page) == (91, 95)
     assert plan.estimated_llm_calls == 18
+
+
+def _plan_title(title: str, library):
+    return _plan(f"Tóm tắt sách {title}", parsed_request("summarize", title), library)[0]
+
+
+def test_plan_read_exact_volume_title_wins(library, add_book) -> None:
+    add_book("Đấu La Đại Lục", ["one"])
+    last = add_book("Đấu La Đại Lục chương cuối", ["two"])
+    assert _plan_title("đấu la đại lục chương cuối", library).book.book_id == last.id
+
+
+def test_plan_read_longer_request_finds_only_similar_book(library, add_book) -> None:
+    book = add_book("Đấu La Đại Lục", ["one"])
+    assert _plan_title("Đấu La Đại Lục chương cuối", library).book.book_id == book.id
+
+
+def test_plan_read_offers_books_similar_in_both_directions(library, add_book) -> None:
+    ids = {
+        add_book("Đấu La Đại Lục", ["one"]).id,
+        add_book("Đấu La Đại Lục chương cuối bản đẹp", ["two"]).id,
+    }
+    with pytest.raises(AmbiguousBookError) as exc_info:
+        _plan_title("Đấu La Đại Lục chương cuối", library)
+    candidates = exc_info.value.details["candidates"]
+    assert {book["book_id"] for book in candidates} == ids
+
+
+@pytest.mark.parametrize("wanted", ["tập 1", "tập 2"])
+def test_plan_read_another_volume_is_not_similar(wanted, library, add_book) -> None:
+    add_book("Đấu La Đại Lục tập 10", ["one"])
+    with pytest.raises(BookNotFoundError):
+        _plan_title(f"Đấu La Đại Lục {wanted}", library)

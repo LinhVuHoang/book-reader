@@ -44,7 +44,9 @@ Each case scripts the LLM output and checks the validated `ParsedQuery`:
 - Exact title, different case, and without accents ("dac nhan tam" finds "Đắc Nhân Tâm", including `đ`).
 - A partial title that matches one book finds it.
 - A title matching two books ("Python") raises `AmbiguousBookError` whose candidates list both.
-- An exact match wins over partial matches.
+- An exact match wins over partial matches, also between "X" and "X chương cuối".
+- A request longer than the stored title ("X chương cuối", only "X" stored) finds the only similar book.
+- Titles are compared as whole words: "X tập 1" and "X tập 2" do not find "X tập 10".
 - An unknown title raises `BookNotFoundError`; a soft-deleted book is not found.
 - A book with status `processing` raises `BookNotReadyError`.
 
@@ -94,7 +96,10 @@ Parametrize the parser with these queries and check the validated `ParsedQuery`:
 | Tóm tắt từ trang 50 sách Sapiens | summarize | Sapiens | 50 | None |
 | Tóm tắt Sapiens đến trang 10 | summarize | Sapiens | None | 10 |
 | Tóm tắt 10 trang đầu của Clean Code | summarize | Clean Code | 1 | 10 |
+| Tóm tắt sách Đấu la đại lục chương cuối | summarize | Đấu la đại lục chương cuối | None | None |
+| Cho nội dung sách Harry Potter phần 2 từ trang 1 đến trang 5 | get_content | Harry Potter phần 2 | 1 | 5 |
 | Tóm tắt chương 3 của Sapiens | unsupported | | | |
+| Tóm tắt chương cuối của Sapiens | unsupported | | | |
 | Sapiens nói gì về nông nghiệp? | unsupported | | | |
 | Hello | unsupported | | | |
 

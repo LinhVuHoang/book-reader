@@ -26,6 +26,13 @@ def normalize_title(text: str) -> str:
     return " ".join(_PUNCTUATION_RE.sub(" ", lowercase).split())
 
 
+def _contains_words(text: str, words: str) -> bool:
+    """True when words appears in text as whole words ("tap 1" is not in "tap 10")."""
+    if not words:
+        return False
+    return re.search(rf"(?<!\w){re.escape(words)}(?!\w)", text) is not None
+
+
 def _candidates(books: list[BookRecord]) -> list[BookInfo]:
     return [
         BookInfo(
@@ -55,8 +62,8 @@ def find_book(title: str, db_path: Path | None = None) -> BookRecord:
         partial = [
             book
             for book in books
-            if wanted in normalize_title(book.title)
-            or normalize_title(book.title) in wanted
+            if _contains_words(normalize_title(book.title), wanted)
+            or _contains_words(wanted, normalize_title(book.title))
         ]
         if not partial:
             raise BookNotFoundError("No book matches that title")

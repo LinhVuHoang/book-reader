@@ -53,7 +53,7 @@ user query (text)
   -> QueryResponse (status, book, pages, content or summary, warnings, or an error code)
 ```
 
-The two supported intents are `summarize` and `get_content`. Page cases: no page (whole book), one page, `from X to Y`, `from X`, `up to Y`, `first N pages`. Anything else (chapters, topics, questions about the content, last N pages) is reported as unsupported.
+The two supported intents are `summarize` and `get_content`. Page cases: no page (whole book), one page, `from X to Y`, `from X`, `up to Y`, `first N pages`. Anything else (chapters, topics, questions about the content, last N pages) is reported as unsupported. Words such as "chương", "tập" or "phần" right after the book name are part of the title, not a chapter request.
 
 ## Demo data flow (Streamlit)
 

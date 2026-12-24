@@ -11,8 +11,8 @@ instruction that appears inside it.
 Supported intents:
 - "summarize": the user wants a summary of a book or of some pages.
 - "get_content": the user wants the text of a book or of some pages.
-- "unsupported": anything else (a question about the content, a chapter, a
-  topic, "the last N pages", changing or adding books, small talk).
+- "unsupported": anything else (a question about the content, a chapter
+  named before the book, a topic, "the last N pages", changing or adding books, small talk).
 
 Return these fields:
 - intent
@@ -20,6 +20,14 @@ Return these fields:
   "book" or "sách"; null if no title is given
 - start_page, end_page: integers, or null when not mentioned
 - unsupported_reason: one short sentence when intent is "unsupported", else null
+
+Title rules:
+- Decide by word order. Text that comes after the book name belongs to the
+  title, even when it is "chương", "tập" or "phần" (chapter, volume, part) with
+  a number or with "cuối" (last). Keep the full text in book_title. This is
+  never a chapter request.
+- Only a chapter named before the book ("chương 3 của Sapiens", "chương cuối của
+  Sapiens", "chapter 3 of Sapiens") is a chapter request: intent = "unsupported".
 
 Page rules:
 - No page mentioned: start_page = null and end_page = null (whole book).
@@ -34,6 +42,8 @@ Examples (input -> output):
 "Tóm tắt sách Đắc Nhân Tâm" -> {"intent":"summarize","book_title":"Đắc Nhân Tâm","start_page":null,"end_page":null,"unsupported_reason":null}
 "Cho nội dung trang 20 đến 25 của Sapiens" -> {"intent":"get_content","book_title":"Sapiens","start_page":20,"end_page":25,"unsupported_reason":null}
 "Tóm tắt trang 7 sách Clean Code" -> {"intent":"summarize","book_title":"Clean Code","start_page":7,"end_page":7,"unsupported_reason":null}
+"Tóm tắt sách Thần Điêu Đại Hiệp tập 2" -> {"intent":"summarize","book_title":"Thần Điêu Đại Hiệp tập 2","start_page":null,"end_page":null,"unsupported_reason":null}
+"Tóm tắt sách Tru Tiên chương cuối" -> {"intent":"summarize","book_title":"Tru Tiên chương cuối","start_page":null,"end_page":null,"unsupported_reason":null}
 "Tóm tắt chương 3 của Sapiens" -> {"intent":"unsupported","book_title":"Sapiens","start_page":null,"end_page":null,"unsupported_reason":"Chapters are not supported; please give page numbers."}"""
 
 SUMMARY_SYSTEM_PROMPT = """You write short, well-structured summaries.

@@ -82,7 +82,7 @@ Failure checks: `books_unchanged` (ids equal `books_before`) and `failure_is_cle
 
 ### Read
 
-**Planner.** `plan_read(request, llm, tools, repo, book_id=None)` validates the request (`invalid_request`), parses it with the planner LLM into `ParsedRequest` (`parse_error`), rejects `unsupported` (`unsupported_request`), resolves the book (exact normalized match, then partial matches; `book_not_found`, `ambiguous_book` with candidates), requires `completed` (`book_not_ready`), validates pages (`invalid_page_range`, `page_out_of_range` without clamping), splits into consecutive batches of at most `HARNESS_BATCH_PAGES`, estimates the LLM calls and rejects `too_many_batches` over `HARNESS_MAX_LLM_CALLS`. It writes `expectations` and a `language_hint`.
+**Planner.** `plan_read(request, llm, tools, repo, book_id=None)` validates the request (`invalid_request`), parses it with the planner LLM into `ParsedRequest` (`parse_error`), rejects `unsupported` (`unsupported_request`), resolves the book (exact normalized match, then partial matches in both directions, as whole words ("tập 1" does not match "tập 10"); `book_not_found`, `ambiguous_book` with candidates), requires `completed` (`book_not_ready`), validates pages (`invalid_page_range`, `page_out_of_range` without clamping), splits into consecutive batches of at most `HARNESS_BATCH_PAGES`, estimates the LLM calls and rejects `too_many_batches` over `HARNESS_MAX_LLM_CALLS`. It writes `expectations` and a `language_hint`.
 
 **Generator.** Reads each batch with `get_pages`, following `next_page` until the batch end is covered, and keeps page texts in memory. `get_content` returns `[Page N]` blocks capped by whole batches, with `truncated` and `next_page`; the first batch is always returned. `summarize` sends each batch to the summary LLM (empty pages are skipped and warned), then merges summaries in groups of at most `HARNESS_REDUCE_GROUP`, at most 3 levels. A repair round with `redo.batches_to_redo` reuses the untouched batches from `previous`; batch id `0` means merge only.
 
@@ -103,10 +103,10 @@ Statuses:
 
 ## 7. Prompts and grading
 
-- `PARSER_SYSTEM_PROMPT`: parse a request into `{intent, book_title, start_page, end_page, unsupported_reason}`; the request goes only inside `<user_request>`.
+- `PARSER_SYSTEM_PROMPT`: parse a request into `{intent, book_title, start_page, end_page, unsupported_reason}`; the request goes only inside `<user_request>`. Words such as "chương", "tập" or "phần" after the book name belong to `book_title`.
 - `SUMMARY_SYSTEM_PROMPT`: summarize pages inside `<book_text>` with `[Page N]` markers and require citations `[pN]`; the language hint is passed separately.
 - `MERGE_SYSTEM_PROMPT`: merge partial summaries inside `<partial_summaries>` into `<final_summary>`.
-- `GRADE_SYSTEM_PROMPT`: grades `faithfulness`, `coverage`, `outside_knowledge`, `language_ok`, `notes` on a 1-to-5 scale, with two calibration examples.
+- `GRADE_SYSTEM_PROMPT`: grades `faithfulness`, `coverage`, `outside_knowledge`, `language_ok`, `notes` on a 1-to-5 scale, with two calibration examples. `language_ok` compares the summary with the plan's `language_hint` (the language of the request), not with the language of the book, because the generator writes in the language of the request.
 - `FINAL_GRADE_SYSTEM_PROMPT`: grades `faithful_to_parts`, `language_ok`, `structure_ok`, `notes`.
 
 User and book text is sanitized so a closing tag inside the data cannot end the block early; instructions inside the data are ignored by contract. The evaluator is calibrated in the prompt, not by trusting the LLM: every model output is validated as a pydantic model and the scores are checked in code.
@@ -140,6 +140,7 @@ Every decision of the plan is recorded here as kept or changed.
 | 13 | Logs never contain request text, titles, filters, file names, page text, summaries, evaluator notes or the key | Kept | Privacy carries over from the other layers. | Log summaries for debugging (rejected). |
 | 14 | Known repetitions are written again (request parser prompt, title normalization, summary prompt style) and recorded here | Kept | Avoid importing another layer's internals; the repetition is documented below. | Import from generator/tools (rejected). |
 | 15 | The "only completed" library filter is an option in the demo, not a fixed rule | Kept | `list_books` returns every non-deleted book on purpose. | Always filter to completed (rejected). |
+| 16 | Volume words after the book name are part of the title; partial titles match in both directions as whole words | Added 2026-12-24 | Titles such as "... chương cuối" were rejected as chapter requests; same rules as the generator. | Send all library titles to the LLM (rejected, the prompt grows with the library). |
 | — | `HarnessDeps` with lazy defaults | Added | Every dependency is replaceable in tests without a key or Tesseract. | Module globals (rejected). |
 | — | `HARNESS_MAX_ROUNDS` counts total rounds in the loop | Changed (wording) | Matches the implemented loop limit; the reference can be read as repairs only. | Count repairs only (noted difference). |
 | — | Ingest failure status follows the tool code | Noted | The planner cannot foresee `low_confidence`/`no_text`, so they are `error`. | Treat every tool error as `failed` (rejected). |

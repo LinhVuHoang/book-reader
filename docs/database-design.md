@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-25
 - **Scope:** Chỉ tầng database. Không PDF/OCR/chunking/RAG/MCP/vector search.
-- **Nguồn ưu tiên:** `.opencode/skills/database/references/schema.md` > `ARCHITECTURE.md` > `AGENTS.md` > `README.md`.
+- **Nguồn ưu tiên:** `.claude/skills/database/references/schema.md` > `ARCHITECTURE.md` > `AGENTS.md` > `README.md`.
 - Tài liệu này ghi nhận các quyết định từ `docs/exec-plans/active/database-layer.md` và là nguồn quyết định khi triển khai.
 
 ## 1. Các quyết định đã duyệt

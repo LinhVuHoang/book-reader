@@ -29,7 +29,7 @@ Follow the order given by the plan.
 
 ## Rules that must hold
 
-- **Two intents only**: `summarize` and `get_content`. Anything else (chapters, topics, questions about the content, last N pages) is reported as unsupported with a message asking for page numbers. Never guess.
+- **Two intents only**: `summarize` and `get_content`. Anything else (chapters, topics, questions about the content, last N pages) is reported as unsupported with a message asking for page numbers. Never guess. Words such as "chương", "tập" or "phần" right after the book name are part of the title, not a chapter request.
 - **`get_content` never calls the LLM.** It returns the stored page text unchanged.
 - **Never trust the LLM output.** Parse it into pydantic models and validate it in code (types, ranges, intent) before using it.
 - **Never guess a book.** No match, several matches, or a book that is not `completed` each give a specific error.

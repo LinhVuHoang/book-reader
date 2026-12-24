@@ -499,12 +499,15 @@ def _sample(plan: ReadPlan) -> list[Any]:
 
 
 def _grade_batch(
-    llm: LlmClient, pages: list[tuple[int, str]], summary: str
+    llm: LlmClient,
+    pages: list[tuple[int, str]],
+    summary: str,
+    language_hint: str,
 ) -> BatchGrade:
     grade = _generate_with_retry(
         llm,
         GRADE_SYSTEM_PROMPT,
-        lambda: build_grade_prompt(pages, summary),
+        lambda: build_grade_prompt(pages, summary, language_hint),
         BatchGrade,
     )
     if not (1 <= grade.faithfulness <= 5 and 1 <= grade.coverage <= 5):
@@ -576,7 +579,9 @@ def _grade_batches(
             for number in result.pages
             if output.page_texts.get(number, "").strip()
         ]
-        grade = _grade_batch(llm, pages, result.summary or "")
+        grade = _grade_batch(
+            llm, pages, result.summary or "", plan.language_hint
+        )
         scores[f"batch_{batch.batch_id}"] = grade.model_dump()
         failures = _batch_failures(grade)
         if failures:

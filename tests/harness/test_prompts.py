@@ -60,7 +60,8 @@ def test_merge_prompt_includes_ranges_and_tags() -> None:
 
 
 def test_grade_prompt_has_calibration_and_tags() -> None:
-    prompt = build_grade_prompt([(1, "source text")], "my summary")
+    prompt = build_grade_prompt([(1, "source text")], "my summary", "vi")
+    assert "required_summary_language: vi" in prompt
     assert "<source_pages>" in prompt
     assert "<summary>" in prompt
     assert GRADE_SYSTEM_PROMPT.count("Calibration example") == 2

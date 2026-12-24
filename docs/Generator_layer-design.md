@@ -9,7 +9,7 @@ Exactly two intents are supported:
 - `summarize` — summarize a book or a page range.
 - `get_content` — return the stored text of a book or a page range, unchanged.
 
-A request with no page means the whole book. Supported page cases: whole book, one page, `from X to Y`, `from X`, `up to Y`, `first N pages`. Chapters, topics, questions about the content, "last N pages", book management and small talk are reported as `unsupported_request`; the system never guesses an intent or a book.
+A request with no page means the whole book. Supported page cases: whole book, one page, `from X to Y`, `from X`, `up to Y`, `first N pages`. Chapters, topics, questions about the content, "last N pages", book management and small talk are reported as `unsupported_request`; the system never guesses an intent or a book. Words such as "chương", "tập" or "phần" right after the book name belong to the title; a chapter named before the book is a chapter request.
 
 No HTTP server, MCP tools, embeddings, vector search, RAG, streaming or caching are part of this layer.
 
@@ -177,10 +177,12 @@ Safety rules: the query is wrapped in `<user_query>`, page text in `<book_text>`
 | 14 | `ParsedQuery` page fields accept loose JSON types before code validation. | Changed from a strict integer schema. Reason: invalid types must become `invalid_page_range`, not `parse_error`. Alternative: strict Pydantic fields, rejected because it moves the error to the wrong code. |
 | 15 | For Gemini 3/4, parsing uses `thinking_level=LOW` and the default temperature; older models use temperature 0. | Changed from "low temperature for parsing" in the coding guide. Reason: current official Gemini 3 docs advise keeping the default temperature and limiting thinking instead. |
 | 16 | Generator tests remove tagged logging handlers after each test. | Added. Reason: CLI tests call `setup_logging()`, which would otherwise leak handlers into ingestion logging tests. |
+| 17 | Volume words ("chương", "tập", "phần") after the book name are part of the title. | Added 2026-12-24. Reason: a book called "... chương cuối" was rejected as a chapter request. Alternative: send every library title to the LLM, rejected because the prompt grows with the library. |
+| 18 | Partial titles match in both directions, as whole words ("tập 1" does not match "tập 10"). | Added 2026-12-24 (both directions already worked; whole words are new). One similar book is used, several are returned as candidates, none is `book_not_found`. |
 
 ## 8. Test summary
 
-`tests/generator/` contains 108 tests: 95 run with `pytest tests/generator -m "not llm" -v`, and 13 are marked `llm`.
+`tests/generator/` contains 116 tests: 100 run with `pytest tests/generator -m "not llm" -v`, and 16 are marked `llm`.
 
 Covered: configuration, missing key and `.env` loading; query validation and all page cases; parser output, unsupported reasons, invalid page types, invalid LLM JSON and prompt injection; accent-insensitive lookup, ambiguity, soft delete and status checks; page formatting, warnings, truncation and continuation; both intents; service error codes, candidates, read-only database access, CLI exit codes; logging levels and sensitive-data checks.
 

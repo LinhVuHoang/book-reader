@@ -44,7 +44,7 @@ Use pytest in `tests/harness/`. All tests except those marked `ocr` or `llm` run
 ## Read flow: planner (fake planner LLM)
 - Parse cases (scripted parser output): whole book, one page, a range, `from X`, `up to Y`, `first N pages`, for both intents; the resolved range and the intent are right.
 - Unsupported intent, a missing title, invalid pages (0, negative, start after end), an invalid or too long request, an unparseable LLM output: each gives its code.
-- Book resolution through the real `list_books`: exact title, other case, no accents (`đ`), a partial title that matches one book; an exact match beats partial matches; two partial matches give `ambiguous_book` with candidates; an unknown title gives `book_not_found`; a deleted book is not found; a `processing` book gives `book_not_ready`; `book_id` skips the title lookup.
+- Book resolution through the real `list_books`: exact title, other case, no accents (`đ`), a partial title that matches one book; an exact match beats partial matches; a request longer than the only similar title finds it; "X tập 1" does not find "X tập 10"; two partial matches give `ambiguous_book` with candidates; an unknown title gives `book_not_found`; a deleted book is not found; a `processing` book gives `book_not_ready`; `book_id` skips the title lookup.
 - Range: a page beyond `total_pages` gives `page_out_of_range` (no clamping); the last page alone is accepted.
 - Batches: 1 page gives one batch; 10 pages one batch; 11 pages two; 25 pages three (10, 10, 5); 95 pages ten with the last of 5; batches are consecutive, without gaps or overlap, and cover the range exactly; `HARNESS_BATCH_PAGES` can be changed.
 - Estimated LLM calls: check the formula with B = 1, 2, 8, 9 and 25 for `summarize` and 1 for `get_content`; an estimate above `HARNESS_MAX_LLM_CALLS` gives `too_many_batches`.
@@ -96,7 +96,7 @@ Use pytest in `tests/harness/`. All tests except those marked `ocr` or `llm` run
 - No record contains the request text, a title, a filter, a file name, page text, a summary, evaluator notes or the API key (use distinctive strings in the data and assert they never appear in `caplog.text`).
 
 ## Optional real Gemini (`@pytest.mark.llm`)
-- The planner parses these requests correctly: summarize a whole book; get content of pages 20 to 25; summarize from page 50; "10 trang đầu"; an unsupported chapter request.
+- The planner parses these requests correctly: summarize a whole book; get content of pages 20 to 25; summarize from page 50; "10 trang đầu"; an unsupported chapter request; a title that ends with "chương cuối".
 - A summary of a three-page generated book passes the evaluator with the real model for both roles.
 
 ## Manual check
