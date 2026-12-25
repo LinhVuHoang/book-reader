@@ -2,6 +2,28 @@
 
 Mới nhất ở trên cùng. Mỗi lần sửa, thêm một dòng: ngày, file, sửa gì.
 
+## Plan và skill cho tính năng tìm sách theo mô tả nội dung (chỉ tài liệu, chưa sửa code)
+
+| Ngày | File | Sửa gì |
+|---|---|---|
+| 2026-12-25 | `docs/exec-plans/active/fuzzy-book-search.md` | Tạo exec plan: 13 quyết định đã chốt, 12 bước, đánh dấu `[TỰ CODE]`, `[AI HỖ TRỢ]`, `[TỰ LÀM]` |
+| 2026-12-25 | `.claude/skills/book-reader-search/SKILL.md` | Tạo skill mới cho layer `src/search/` |
+| 2026-12-25 | `.claude/skills/book-reader-search/references/coding.md` | Settings, bảng `book_profiles`, FTS5, trigger, hàm repository, schemas, prompts, retriever (RRF), service, demo, đánh giá |
+| 2026-12-25 | `.claude/skills/book-reader-search/references/testing.md` | Danh sách test bắt buộc |
+| 2026-12-25 | `.claude/skills/database/references/schema.md` | Thêm `book_profiles` và bảng FTS (ghi rõ chưa có trong code) |
+| 2026-12-25 | `.claude/skills/database/SKILL.md` | Nhắc tới các bảng mới của plan search |
+| 2026-12-25 | `AGENTS.md` | Thêm layer `src/search/` vào luật layer, demo, log, scope; thêm dòng skill, plan đang làm và lệnh chạy (ghi rõ chưa có trong code) |
+| 2026-12-25 | `ARCHITECTURE.md` | Thêm luồng search, tab 4 demo, layout `src/search/`, luật layer, khái niệm book profile, scope (ghi rõ chưa có trong code) |
+| 2026-12-25 | `FUZZY_BOOK_SEARCH.md` | Ghi trạng thái: đã chuyển thành plan |
+| 2026-12-25 | `FUZZY_BOOK_SEARCH.md` | Thêm mục 0 "Workflow": 6 sơ đồ Mermaid (tổng thể, luồng tìm, luồng sinh hồ sơ, thứ tự gọi module, ví dụ, thứ tự xây dựng) |
+| 2026-12-25 | `AGENTS.md` | Sửa thiếu dấu phẩy trong luật demo |
+
+## Đề xuất tính năng tìm sách theo gợi ý mơ hồ (chỉ tài liệu, chưa sửa code)
+
+| Ngày | File | Sửa gì |
+|---|---|---|
+| 2026-12-25 | `FUZZY_BOOK_SEARCH.md` | Tạo đề xuất: hiện trạng, kiến trúc, luồng xử lý, lộ trình và các câu hỏi cần duyệt |
+
 ## Sửa lỗi sách có "chương", "tập", "phần" trong tên bị từ chối
 
 | Ngày | File | Sửa gì |

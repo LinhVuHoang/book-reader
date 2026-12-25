@@ -20,6 +20,7 @@ The full schema, constraints and offset semantics are in `references/schema.md`.
 
 Key points to keep in mind:
 - Four tables: `books`, `pages`, `chunks`, `page_chunk`.
+- Planned by the search plan: `book_profiles` (one row per book) and the FTS5 tables `chunks_fts`, `book_profiles_fts` with their triggers (see the last section of `references/schema.md`). FTS5 is full-text search, not vector search.
 - `books.status = 'deleted'` is a soft delete. Never physically delete books in normal operation.
 - Offsets in `page_chunk` are relative to `pages.content`, stored separately per page-chunk row.
 

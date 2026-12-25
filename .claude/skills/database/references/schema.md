@@ -6,6 +6,7 @@
 - chunks
 - page_chunk
 - Indexing
+- book_profiles and FTS tables (search layer, planned)
 
 ## Table: books
 
@@ -93,3 +94,40 @@ Create indexes where useful:
 - page_chunk(chunk_id)
 
 Avoid redundant indexes when a primary key or UNIQUE constraint already provides the required index (for example, UNIQUE(book_id, page_number) already indexes that pair, and the composite primary key of `page_chunk` already covers lookups by `page_id`).
+
+## book_profiles and FTS tables (search layer, planned)
+
+Added by `docs/exec-plans/active/fuzzy-book-search.md` (not in the code yet). Full details, triggers and repository functions: skill `book-reader-search` (`references/coding.md`, "Database"). Existing tables do not change.
+
+### Table: book_profiles (one row per book)
+
+| Column | Type | Constraint |
+|---|---|---|
+| book_id | INTEGER | PRIMARY KEY, FOREIGN KEY books(id) ON DELETE CASCADE |
+| summary | TEXT | NOT NULL, not blank |
+| themes | TEXT | NOT NULL, JSON array |
+| characters | TEXT | NOT NULL, JSON array |
+| setting | TEXT | NULL |
+| keywords | TEXT | NOT NULL, JSON array |
+| genre | TEXT | NULL |
+| mood | TEXT | NULL |
+| book_language | TEXT | NOT NULL, one of `vi`, `en`, `other`, `mixed` |
+| model | TEXT | NOT NULL |
+| prompt_version | INTEGER | NOT NULL, CHECK > 0 |
+| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP |
+| updated_at | DATETIME | DEFAULT CURRENT_TIMESTAMP |
+
+Rules:
+- A row exists only for a finished, valid profile; there is no status column.
+- Title and status are not repeated: searches join `books` and keep `status = 'completed'`.
+- Overwrite = delete then insert in one transaction, keeping `created_at`. No `ON CONFLICT`.
+- Only `save_profile()` writes this table; only the search layer's `build_profiles` calls it.
+
+### FTS5 tables
+
+- `chunks_fts`: external content over `chunks(content)`, `content_rowid = id`.
+- `book_profiles_fts`: external content over the text columns of `book_profiles`, `content_rowid = book_id`.
+- Tokenizer `unicode61 remove_diacritics 2` (matches with or without Vietnamese accents).
+- Kept in sync by `AFTER INSERT / DELETE / UPDATE` triggers; ingestion code does not change.
+- `init_db` rebuilds an FTS table once, only when it creates it, so existing chunks get indexed.
+- `MATCH` expressions are built only by `fts_match_expression()` (every term quoted) and passed as parameters.

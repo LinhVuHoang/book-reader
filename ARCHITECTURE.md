@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Turn PDF books, including scanned books and images converted to PDF, into structured content in SQLite, and answer user queries about them: summarize a book or a page range, or return its content.
+Turn PDF books, including scanned books and images converted to PDF, into structured content in SQLite, and answer user queries about them: summarize a book or a page range, or return its content. A person who does not remember a title can also find a book from a description of its content (planned in `docs/exec-plans/active/fuzzy-book-search.md`, not in the code yet).
 
 The system has two pipelines that share one database, and two front ends on top of them, one for people and one for AI agents:
 
@@ -12,6 +12,7 @@ The system has two pipelines that share one database, and two front ends on top 
 - **Tools** (agent interface): three functions, `list_books`, `ingest_book` and `get_pages`, for AI agents. They are plain functions, so the MCP server below can expose them without extra logic.
 - **MCP server** (agent connection): exposes the three tools to MCP clients such as Claude Desktop over stdio.
 - **Harness** (quality loop): a planner, a generator and an evaluator around the three tools, run from the third tab of the Streamlit demo.
+- **Search** (find a book): a description of a book's content to a ranked list of books with reasons and evidence pages, shown in a fourth tab of the demo (planned in `docs/exec-plans/active/fuzzy-book-search.md`, not in the code yet).
 
 ## Ingestion data flow
 
@@ -55,6 +56,34 @@ user query (text)
 
 The two supported intents are `summarize` and `get_content`. Page cases: no page (whole book), one page, `from X to Y`, `from X`, `up to Y`, `first N pages`. Anything else (chapters, topics, questions about the content, last N pages) is reported as unsupported. Words such as "chương", "tập" or "phần" right after the book name are part of the title, not a chapter request.
 
+## Search data flow (finding a book from a description) (planned in `docs/exec-plans/active/fuzzy-book-search.md`, not in the code yet)
+
+```
+offline, once per book:  python -m src.search.build_profiles
+  completed books without a profile (or --book-id, --stale)
+  -> pages in batches of PROFILE_BATCH_CHARS                 batching.py
+  -> map: one LLM call per batch -> partial profile (JSON)   profiles.py, prompts.py
+  -> reduce: lists merged in code; one LLM call for summary, setting, genre, mood
+  -> save_profile (delete + insert, one transaction)         repository.py -> book_profiles
+                                                             trigger -> book_profiles_fts
+
+per search:  search_books(description)
+  -> validate: not empty, not too long                       validators.py
+  -> LLM #1 expand: content only -> terms (vi + en),         expander.py
+       content_description, ignored_details; no content -> unsupported_description
+  -> clean terms in code; fts_match_expression quotes them    repository.py
+  -> FTS5 bm25 over chunks_fts and book_profiles_fts          retriever.py (no LLM)
+       only completed books; rank books by best chunk and by profile
+       fuse the two rankings with RRF; keep the top 5
+       evidence: best chunks -> snippet + page numbers (page_chunk)
+       nothing -> not_found
+  -> LLM #2 rerank: high / medium / low / none + reasons      reranker.py
+       unknown ids dropped; none removed; nothing left -> not_found
+  -> SearchResponse: ok | not_found | error, candidates, warnings
+```
+
+Only content is searched (plot, events, characters, setting, themes, ideas, mood). Non-content details are dropped with a warning. Evidence comes from the database; a book matched only through its profile is marked `profile_only`. Tools, MCP and harness do not use search yet.
+
 ## Demo data flow (Streamlit)
 
 ```
@@ -71,6 +100,9 @@ browser
        show text (with download) or summary, warnings, or a friendly error
   -> tab 3 "harness": pick a flow (library, ingest, read), run it, and see the plan,
        the execution and the evaluation side by side                    src/harness
+  -> tab 4 "Tìm sách": describe the content of a book      (planned)
+       validate, search_books, show candidate cards: match level, reasons, evidence pages,
+       a suggested question for tab 2; a hint to run build_profiles when profiles are missing
   -> sidebar: library of books (read only), key and OCR status
 ```
 
@@ -193,6 +225,22 @@ src/harness/              planner, generator and evaluator around the tools
     generator.py          generate_library, generate_ingest, generate_read
     evaluator.py          evaluate_library, evaluate_ingest, evaluate_read
     runner.py             run_library, run_ingest, run_read: stages, rounds, events, result
+src/search/              find a book from a description of its content (planned, not in the code yet)
+    schemas.py            pydantic models: SearchIntent, PartialProfile, RerankItem, SearchResponse
+    errors.py             search exceptions, each with an error code
+    text.py               normalization (own copy)
+    validators.py         description check, term cleaning
+    batching.py           page batches for profiles
+    merging.py            merging lists, majority language
+    prompts.py            expander, profile map and reduce, reranker; PROFILE_PROMPT_VERSION
+    profiles.py           generate_profile (map-reduce)
+    build_profiles.py     build_profiles and its command line (the only writer, book_profiles only)
+    expander.py           description -> SearchIntent (LLM #1)
+    retriever.py          FTS5 chunks + profiles, RRF, evidence (no LLM)
+    reranker.py           candidates -> match levels and reasons (LLM #2)
+    service.py            search_books(): orchestrates and builds the response
+    evaluate.py           Hit@k on the person's own cases
+    __main__.py           command line
 tests/database/           database tests
 tests/ingestion/          extraction, OCR, chunking and end-to-end tests
 tests/generator/          parser, validation, lookup, summary and end-to-end tests
@@ -200,6 +248,7 @@ tests/demo/               validation, services and headless app tests
 tests/tools/              tool contract, error and round-trip tests
 tests/mcp_server/         in-memory client tests and a real stdio process test
 tests/harness/            planner, generator, evaluator, runner and demo integration tests
+tests/search/             helpers, retriever, profiles, service, layer rules and logging tests (planned)
 docs/                     design docs and plans
 .streamlit/config.toml     Streamlit settings (upload size, no usage statistics)
 ```
@@ -220,6 +269,7 @@ docs/                     design docs and plans
 - In the MCP server process stdout is reserved for the protocol: no `print`, and the console log handler writes to stderr. A relative log file path is resolved against the project root so the server works from any current directory.
 - `src/harness/` may import only: `src.tools.registry` and `get_db_path`, `get_input_dir` from `src.tools.runtime`; `LlmClient`, `GeminiClient` and their errors from `src.generator.gemini_client`; and the repository read functions, only inside `readonly.py`. It never writes to the database, never imports ingestion, demo or MCP code, and the other layers never import it except the demo, through `services.py`. A test scans `src/harness/` for write function names.
 - The three stages are separate: the planner makes the plan and rejects early, the generator only executes the plan, the evaluator judges the result with its own LLM client, model setting and prompt. LLM output is parsed into pydantic models and validated in code. Every run has a total LLM call budget and a limit on repair rounds, and an ingestion is never repeated automatically.
+- `src/search/` imports only `src.database.repository`, `LlmClient`, `GeminiClient` and their errors from `src.generator.gemini_client`, and `config.settings`. `search_books` never writes; `build_profiles` writes only `book_profiles`, through `save_profile()`. FTS5 `MATCH` expressions are built only by `repository.fts_match_expression()`, which quotes every term, and are passed as parameters. The FTS tables are kept in sync by triggers, so ingestion does not change. A test scans `src/search/` for forbidden imports and write functions (planned in `docs/exec-plans/active/fuzzy-book-search.md`, not in the code yet).
 - All SQL lives in `repository.py` and `init_db.py`. Other modules never build SQL.
 - Configuration comes from `config/settings.py`; nothing hardcodes paths, OCR, chunk or LLM settings. The API key is read from the environment only.
 - Logging uses the standard `logging` module. Library code only calls `logging.getLogger(__name__)`; only entry points call `setup_logging()`. Logs contain counts, page numbers, scores, ids and timings, never book, OCR or query text, generated answers, uploaded file names, tool arguments (file paths, titles, search filters), request text, evaluator feedback or the API key. The Streamlit app, the tools command line and the MCP server are entry points and call `setup_logging()` once; the MCP server never writes logs to stdout.
@@ -230,7 +280,8 @@ docs/                     design docs and plans
 - Ingestion input is **PDF only**. An image is accepted only after conversion to PDF.
 - A **page** holds the text of one PDF page (1-based `page_number`) and how it was obtained: `method = 'text'` or `'ocr'`. The generator reads `pages`, not `chunks` (chunks overlap and would repeat text).
 - **Confidence**: OCR page scores run 0 to 100 and a page is accepted at 80 or higher. The database stores the score divided by 100; native text pages store NULL.
-- A **chunk** is an ordered piece of the whole book text with `chunk_size` and `overlap_size`. **page_chunk** links pages and chunks with offsets relative to `pages.content`. Chunks are kept for later semantic search and are not used by the two supported queries.
+- A **chunk** is an ordered piece of the whole book text with `chunk_size` and `overlap_size`. **page_chunk** links pages and chunks with offsets relative to `pages.content`. Chunks are not used by the two supported queries; the search layer indexes them with FTS5 (`chunks_fts`) and uses `page_chunk` to turn a matching chunk into evidence page numbers (planned in `docs/exec-plans/active/fuzzy-book-search.md`, not in the code yet).
+- A **book profile** (`book_profiles`, one row per book) holds an LLM-written description of the content: summary, themes, characters, setting, keywords (in Vietnamese and, for other books, in the original language too), genre, mood, the book's language, the model and the prompt version. It is built offline by `build_profiles`, regenerated only on request, and indexed by `book_profiles_fts` (planned in `docs/exec-plans/active/fuzzy-book-search.md`, not in the code yet).
 - **Query intents**: `summarize` uses the LLM; `get_content` returns stored text verbatim and never calls the LLM.
 - **Prompt safety**: the user query and the book text are passed to the LLM inside delimiters and are treated as data, never as instructions.
 - **Demo uploads**: one PDF, or several images that become one PDF (ordered by file name). They are written to a temporary directory under a sanitized name and deleted after processing.
@@ -245,4 +296,5 @@ Details: skills `book-reader-pdf`, `book-reader-ocr`, `book-reader-generator` an
 ## Current scope
 
 In scope: database layer (done), PDF ingestion (done), OCR ingestion (done), query answering with Gemini (done), the Streamlit demo (done), the agent tools (done), the MCP server over stdio (done), and the harness (planner, generator, evaluator) for the library, ingest and read flows, shown in the demo.
-Out of scope for now: running the harness for Claude Desktop (there Claude plans and summarizes itself), a harness command line, a harness client that talks to the MCP server, a remote (HTTP) MCP server, an HTTP API, authentication, background jobs for ingestion, user accounts, semantic search, embeddings, RAG, vector database, caching, handwriting, layout analysis.
+Planned (`docs/exec-plans/active/fuzzy-book-search.md`): the search layer, `book_profiles` and the FTS tables, and the demo search tab.
+Out of scope for now: search in the tools, the MCP server or the harness (a later plan), running the harness for Claude Desktop (there Claude plans and summarizes itself), a harness command line, a harness client that talks to the MCP server, a remote (HTTP) MCP server, an HTTP API, authentication, background jobs for ingestion, user accounts, semantic search, embeddings, RAG, vector database, caching, handwriting, layout analysis. Full-text search with FTS5 is allowed only for the planned search layer; semantic search with embeddings stays out of scope.
