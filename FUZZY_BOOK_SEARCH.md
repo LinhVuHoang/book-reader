@@ -14,40 +14,89 @@ Phần này vẽ lại toàn bộ chức năng theo các quyết định trong `
 
 ```mermaid
 flowchart LR
-    subgraph A["① Ingest (đã có, không sửa code)"]
-        PDF["File PDF"] --> ING["ingest_pdf()"]
+    subgraph L1["① NHẬP SÁCH · đã có"]
+        direction TB
+        PDF["📄 File PDF"] --> ING["ingest_pdf()"]
     end
 
-    subgraph DB["SQLite"]
-        BOOKS[("books")]
-        PAGES[("pages")]
-        CHUNKS[("chunks")]
-        PC[("page_chunk")]
-        CFTS[("chunks_fts<br/>(mới)")]
-        PROF[("book_profiles<br/>(mới, 1-1 với books)")]
-        PFTS[("book_profiles_fts<br/>(mới)")]
+    subgraph L2["② VIẾT HỒ SƠ · mới"]
+        BP["build_profiles<br/>LLM đọc sách → viết hồ sơ<br/><i>chạy bằng tay, mỗi sách 1 lần</i>"]
     end
 
-    subgraph B["② Sinh hồ sơ (offline, chạy bằng tay)"]
-        BP["python -m src.search.build_profiles"]
+    subgraph DB["🗄️ DATABASE SQLite · dùng chung"]
+        direction TB
+        OLD["<b>A. Nội dung sách</b> · đã có<br/>books · pages · chunks · page_chunk"]
+        PROF["<b>B. Hồ sơ sách</b> · mới<br/>book_profiles"]
+        IDX["<b>C. Mục lục tra từ khóa</b> · mới<br/>chunks_fts · book_profiles_fts"]
     end
 
-    subgraph C["③ Tìm sách (mỗi lần người dùng tìm)"]
-        UI["Demo tab 4 'Tìm sách'<br/>hoặc python -m src.search"] --> SB["search_books(description)"]
+    subgraph L3["③ TÌM SÁCH · mới"]
+        direction TB
+        USER["🙋 Mô tả nội dung"] --> SB["search_books()"]
+        SB --> RES["📋 Danh sách sách<br/>+ lý do + số trang"]
     end
 
-    ING --> BOOKS & PAGES & CHUNKS & PC
-    CHUNKS -. "trigger tự đồng bộ" .-> CFTS
-    PAGES -- "đọc theo batch" --> BP
-    BP -- "save_profile()" --> PROF
-    PROF -. "trigger tự đồng bộ" .-> PFTS
-    SB -- "tìm FTS5" --> CFTS & PFTS
-    SB -- "lấy số trang" --> PC
+    ING -- "ghi" --> OLD
+    OLD -- "đọc" --> BP
+    BP -- "ghi" --> PROF
+    OLD -. "tự cập nhật" .-> IDX
+    PROF -. "tự cập nhật" .-> IDX
+    IDX -- "tra từ khóa" --> SB
+    OLD -- "số trang, đoạn trích" --> SB
+
+    classDef new fill:#e8f5e9,stroke:#2e7d32
+    classDef old fill:#eef2ff,stroke:#4f46e5
+    class PROF,IDX,BP,SB new
+    class OLD,ING old
 ```
 
-- **Luồng ①** giữ nguyên. Trigger tự đưa chunk mới vào `chunks_fts`, nên ingestion không phải sửa.
-- **Luồng ②** chạy khi bạn muốn: sau khi ingest thêm sách, hoặc khi cần sinh lại hồ sơ. Mỗi sách chỉ cần chạy một lần.
-- **Luồng ③** chỉ đọc. Sách chưa có hồ sơ vẫn tìm được bằng chunk, kèm cảnh báo `profiles_missing`.
+Màu tím là phần **đã có**, màu xanh lá là phần **làm mới**. Mũi tên liền là đọc hoặc ghi do code gọi; mũi tên chấm là database **tự làm**, không cần code.
+
+#### Hình dung bằng một thư viện
+
+Coi hệ thống như một **thư viện nhỏ của riêng bạn**:
+
+| Trong thư viện | Trong hệ thống |
+|---|---|
+| Kệ sách: sách được cắt thành từng đoạn ngắn, ghi rõ đoạn nào nằm ở trang nào | **A. Nội dung sách**: `books`, `pages`, `chunks`, `page_chunk` |
+| Mỗi cuốn có một **phiếu giới thiệu**: tóm tắt, nhân vật, chủ đề, từ khóa | **B. Hồ sơ sách**: `book_profiles` |
+| **Bảng tra từ khóa** giống trang "chỉ mục" cuối sách: chữ "kho báu" nằm ở đoạn nào, phiếu nào | **C. Mục lục tra từ khóa**: `chunks_fts`, `book_profiles_fts` |
+
+Có 3 việc diễn ra trong thư viện này, tương ứng 3 luồng.
+
+#### ① Nhập sách (đã có, không sửa gì)
+
+- Bạn đưa một file PDF vào, `ingest_pdf()` tách từng trang, cắt thành các đoạn (chunk) rồi cất lên kệ (A).
+- **Điểm mới duy nhất:** mỗi khi có đoạn mới lên kệ, database **tự động** ghi các chữ trong đoạn đó vào bảng tra từ khóa (C). Việc này do *trigger* làm, giống một thủ thư tự cập nhật chỉ mục mỗi khi có sách mới. Nhờ vậy code nhập sách không phải sửa dòng nào.
+
+#### ② Viết hồ sơ (mới, bạn tự chạy khi cần)
+
+- Bạn chạy lệnh `build_profiles`. LLM đọc nội dung từng cuốn trên kệ (A) và viết **phiếu giới thiệu** cho cuốn đó, lưu vào (B).
+- Phiếu mới cũng được **tự động** đưa vào bảng tra từ khóa (C).
+- **Mỗi cuốn chỉ cần viết một lần.** Chỉ chạy lại khi nhập thêm sách mới, hoặc khi bạn muốn viết lại phiếu.
+- Vì sao cần phiếu? Người dùng hay nhớ kiểu chung chung ("sách buồn về chiến tranh"). Những chữ đó có thể không nằm nguyên văn trong sách, nhưng sẽ có trong phiếu.
+
+#### ③ Tìm sách (mới, mỗi lần người dùng tìm)
+
+- Người dùng mô tả: "cậu bé chăn cừu đi qua sa mạc tìm kho báu".
+- `search_books()` biến câu đó thành các từ khóa, rồi **tra bảng từ khóa (C)** để xem đoạn sách nào và phiếu nào chứa những chữ đó.
+- Với các cuốn tìm được, nó quay lại **kệ sách (A)** lấy đoạn trích và số trang làm bằng chứng.
+- Kết quả: danh sách sách kèm mức độ khớp, lý do, và trang cần mở ra xem.
+- Luồng này **chỉ đọc**, không bao giờ sửa database.
+
+#### Ai đọc, ai ghi phần nào?
+
+| Luồng | A. Nội dung sách | B. Hồ sơ sách | C. Mục lục tra từ khóa |
+|---|---|---|---|
+| ① Nhập sách | **ghi** | — | tự cập nhật |
+| ② Viết hồ sơ | đọc | **ghi** | tự cập nhật |
+| ③ Tìm sách | đọc (số trang, đoạn trích) | đọc | đọc (tra từ khóa) |
+
+#### Ba điều cần nhớ
+
+1. **Ba luồng độc lập, chỉ gặp nhau ở database.** Nhập sách không cần biết tới tìm kiếm; tìm kiếm không gọi thẳng vào phần nhập sách.
+2. **Sách chưa có hồ sơ vẫn tìm được**, nhờ bảng tra từ khóa của các đoạn sách. Chỉ là kém hơn với mô tả chung chung, và kết quả kèm cảnh báo nhắc bạn chạy `build_profiles`.
+3. **Thứ tự dùng:** nhập sách (①), rồi viết hồ sơ (②), rồi mới tìm (③) cho hiệu quả nhất.
 
 ### 0.2. Luồng ③: tìm sách từ câu mô tả
 

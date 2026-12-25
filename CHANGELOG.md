@@ -17,6 +17,7 @@ Mới nhất ở trên cùng. Mỗi lần sửa, thêm một dòng: ngày, file,
 | 2026-12-25 | `FUZZY_BOOK_SEARCH.md` | Ghi trạng thái: đã chuyển thành plan |
 | 2026-12-25 | `FUZZY_BOOK_SEARCH.md` | Thêm mục 0 "Workflow": 6 sơ đồ Mermaid (tổng thể, luồng tìm, luồng sinh hồ sơ, thứ tự gọi module, ví dụ, thứ tự xây dựng) |
 | 2026-12-25 | `AGENTS.md` | Sửa thiếu dấu phẩy trong luật demo |
+| 2026-12-25 | `FUZZY_BOOK_SEARCH.md` | Vẽ lại sơ đồ 0.1 (gom bảng thành 3 nhóm A, B, C; luồng trái sang phải) và thêm phần giải thích dễ hiểu |
 
 ## Đề xuất tính năng tìm sách theo gợi ý mơ hồ (chỉ tài liệu, chưa sửa code)
 
